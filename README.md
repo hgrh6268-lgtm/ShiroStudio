@@ -4,19 +4,27 @@
 
 在 Windows 上制作二维角色，用摄像头和麦克风驱动表情，向 OBS 输出透明画面。两个程序都内置示例角色**小扒菜**，使用独立的 Shiro v1 网格引擎。
 
-**Windows x64 · v0.1.0-beta.1 · 公开测试版**
+**Windows x64 · v0.1.1 · 公开测试版**
 
-## 下载
+**[下载直播助手 · Windows x64 便携版](https://github.com/hgrh6268-lgtm/ShiroStudio/releases/download/v0.1.1/ShiroStudio-win-x64.zip)**　|　**[下载模型编辑器](https://github.com/hgrh6268-lgtm/ShiroStudio/releases/download/v0.1.1/ShiroEditor-win-x64.zip)**
 
-到本仓库的 **Releases** 选择对应的 ZIP，解压后直接运行。电脑需有 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。程序已包含 .NET 运行库，无需另装 .NET SDK。
+直播、面捕或桌面悬浮只需下载直播助手。完整解压后打开 `ShiroStudio.exe`。自己做角色可下载编辑器，解压后打开 `ShiroEditor.exe`。两个程序都内置小扒菜，首次试用可直接点「演示」或「示例」。
 
-| 你想做什么 | 下载包 | 打开 |
-| --- | --- | --- |
-| 直播、面捕或桌面悬浮 | ShiroStudio-win-x64.zip | ShiroIndie.exe |
-| 用分层 PSD 或透明 PNG 制作角色 | ShiroEditor-win-x64.zip | ShiroEditor.exe |
-| 单独获取示例角色 | Xiaobacai-model.zip | 在 Studio 里导入小扒菜.shiro |
+[小扒菜模型包](https://github.com/hgrh6268-lgtm/ShiroStudio/releases/download/v0.1.1/Xiaobacai-model.zip)（含高清版和兼容版）　|　[SHA-256 校验文件](https://github.com/hgrh6268-lgtm/ShiroStudio/releases/download/v0.1.1/SHA256SUMS.txt)　|　[所有版本](https://github.com/hgrh6268-lgtm/ShiroStudio/releases)
 
-本版本没有数字签名。请从项目发布页下载，用随附的 SHA256SUMS.txt 核对压缩包。PowerShell 中可以用 `Get-FileHash .\ShiroStudio-win-x64.zip` 查看哈希值。
+需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。程序已包含 .NET 运行库。GitHub 自动生成的 Source code 压缩包只用于查看或构建源码。
+
+本次发布的 EXE 未进行 Windows 代码签名。首次启动可能出现未知发布者提示。请从本仓库下载并保留系统安全防护。在下载目录用 PowerShell 运行 `Get-FileHash .\ShiroStudio-win-x64.zip -Algorithm SHA256`，与校验文件对照。
+
+## 本次更新
+
+- 在 Studio 的「饰品」页试戴圣诞帽、圆框眼镜、猫咪胡须、彩虹棒棒糖、丝袜头套和三角裤头巾。三种头饰自动互换，其他饰品可叠戴。可以微调位置、大小，设置按角色保存在本机。
+- 小扒菜的肩腰跟随和摆臂灵敏度可以分别调整。棒棒糖的糖球跟随嘴角，三角裤头巾贴合发顶，保留猫耳的大小和摆动。
+- Editor 增加身体联动绑定，支持调整大臂、小臂、手腕、衣摆和前发。内置模型包含 8192 高清贴图和 4096 兼容贴图。
+
+饰品由 Studio 绘制，依赖小扒菜的定位网格，不随 `.shiro` 角色包导出。更新后请选择「小扒菜 · 内置模型」。以前手动导入的副本不会自动替换。
+
+![小扒菜佩戴饰品前后对比](docs/Accessories.png)
 
 ## 先试直播助手
 

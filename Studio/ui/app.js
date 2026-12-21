@@ -45,10 +45,12 @@ $('goBg').onclick=()=>$('tabs').children[5].click()
 $('copy').onclick=$('copy2').onclick=()=>host.postMessage('copy')
 $('obs').onclick=$('openObs').onclick=()=>$('guide').showModal()
 $('close').onclick=()=>$('guide').close()
-const defaults={mirror:true,gain:4.5,threshold:.006,X:1.05,Y:1.08,Z:1,revX:false,revY:false,revZ:true,blink:1,smooth:1,dx:0,dy:0,scale:1,map:{}}
+const defaults={quality:'standard',renderScale:1.5,detail:.15,up:1.32,down:1,lean:1,forward:1,sway:1,tilt:1,inertia:1,back:1,outward:1,response:1,upper:1,arms:1,wrists:1,cloth:1,lift:1,fringe:1,mirror:true,gain:4.5,threshold:.006,X:1.05,Y:1.08,Z:1,revX:false,revY:false,revZ:true,blink:1,smooth:1,dx:0,dy:0,scale:1,map:{}}
 const inputs=[]
 function update(persist=true){
- Object.assign(state,{scale:settings.scale,dx:settings.dx,dy:settings.dy,smooth:settings.smooth,map:settings.map,zoom:settings.zoom})
+ const {quality,renderScale,detail,lean,forward,sway,tilt,inertia,back,outward,response,upper,arms,wrists,cloth,lift,fringe}=settings
+ Object.assign(state,{quality,renderScale,detail,follow:{lean,forward,sway,tilt,inertia,back,outward,response,upper,arms,wrists,cloth,lift,fringe},scale:settings.scale,dx:settings.dx,dy:settings.dy,smooth:settings.smooth,map:settings.map,zoom:settings.zoom})
+ state.wear=meta?.wearable?settings.wear:null
  if(persist)save(state.id,settings)
  send()
 }
@@ -69,6 +71,12 @@ function slider(parent,key,name,min,max,step,format=v=>v.toFixed(2)+'×'){
 slider('lips','gain','张嘴灵敏度',.5,10,.1,v=>v.toFixed(1)+'×')
 slider('lips','threshold','起动阈值',0,.1,.001,v=>(v*100).toFixed(1)+'%')
 for(const [axis,text] of [['Z','侧倾 Z'],['X','左右转脸 X'],['Y','抬头低头 Y']])slider('axes',axis,text,0,2.5,.01)
+for(const [key,name] of [['up','抬头增益'],['down','低头增益']])slider('pitchGain',key,name,0,2,.05)
+for(const [key,name] of [['lean','横向探头'],['forward','前后探头'],['sway','转头带肩'],['tilt','侧倾带腰'],['lift','抬颏幅度'],['fringe','刘海惯性'],['response','摆臂灵敏度'],['outward','向外摆幅'],['back','身后摆幅'],['inertia','摆臂惯性'],['upper','大臂摆动'],['arms','小臂跟随'],['wrists','手腕惯性'],['cloth','衣摆惯性']])slider('posture',key,name,0,2,.05)
+slider('customQuality','renderScale','渲染倍率',.5,4,.1)
+slider('sharpness','detail','细节增强',0,.5,.01,v=>Math.round(100*v)+'%')
+$('quality').onchange=()=>{settings.quality=$('quality').value;$('customQuality').hidden=settings.quality!=='custom';update()}
+inputs.push(()=>{$('quality').value=settings.quality;$('customQuality').hidden=settings.quality!=='custom'})
 slider('extra','blink','眨眼灵敏度',.3,2.4,.05)
 slider('extra','smooth','平滑强度',.3,3,.1)
 slider('crop','scale','缩放',.4,3,.01)
@@ -77,7 +85,7 @@ function restore(){inputs.forEach(f=>f());$('mirror').checked=settings.mirror;ch
 $('mirror').onchange=()=>{settings.mirror=$('mirror').checked;update()}
 group('zoom',1,i=>{settings.zoom=i;update()})
 $('center').onclick=()=>{Object.assign(settings,{dx:0,dy:0,scale:1});restore();update()}
-$('reset').onclick=()=>{let {dx,dy,scale,map}=settings;Object.assign(settings,defaults,{dx,dy,scale,map});restore();update();toast('已恢复跟踪默认值')}
+$('reset').onclick=()=>{let {dx,dy,scale,map,quality,renderScale,detail}=settings;Object.assign(settings,defaults,{dx,dy,scale,map,quality,renderScale,detail});restore();update();toast('已恢复跟踪默认值')}
 let pitchTimer,testingPitch=false
 function pitchRange(){
  const key=settings.map.AngleY||meta?.defaults.AngleY
@@ -119,10 +127,88 @@ function mapping(){
 }
 $('auto').onclick=()=>{settings.map={};if(meta)mapping();update();modelInfo()}
 $('natural').onclick=()=>{state.fx=0;choose('express',0);send()}
+const wearKeys=['hat','glasses','whiskers','pop','sock','shorts']
+const wearNames=['圣诞帽','圆框眼镜','猫咪胡须','彩虹棒棒糖','丝袜头套','三角裤头巾']
+const headwear=['hat','sock','shorts']
+function wearLimits(key,field){
+ if(field==='size')return key==='sock'?[95,105]:headwear.includes(key)?[85,120]:[70,130]
+ const range=key==='sock'?9:key==='pop'?12:35
+ return [-range,range]
+}
+function setWorn(key,on){
+ if(on&&headwear.includes(key))for(const other of headwear)settings.wear[other].on=false
+ settings.wear[key].on=on
+}
+const wearIcons=[
+ '<path d="M10 23Q21 -4 36 7Q44 11 44 23Q38 14 33 15L37 25Z" fill="#df4052"/><path d="M7 22Q20 17 37 24L36 31Q22 24 6 29Z" fill="#fff7ee"/><circle cx="44" cy="24" r="4" fill="#fff7ee"/>',
+ '<g fill="#e2edfc"><circle cx="14" cy="19" r="10"/><circle cx="38" cy="19" r="10"/></g><path d="M24 17Q26 15 28 17M4 16H1M48 16H51M9 18L13 14M33 18L37 14"/>',
+ '<path d="M3 11L16 15M2 19L15 19M5 27L16 23M49 11L36 15M50 19L37 19M47 27L36 23M26 19Q26 25 20 24M26 19Q26 25 32 24" fill="none"/><path d="M22 14Q26 12 30 14L26 19Z" fill="#e28482"/>',
+ '<g transform="translate(52 0) scale(-1 1)"><path d="M22 20L9 34" stroke-width="4"/><circle cx="30" cy="14" r="12" fill="#ff8b7b"/><path d="M19 14Q24 -1 35 6T35 22Q27 26 25 18T32 13" fill="none" stroke="#ffed87" stroke-width="3.5"/><path d="M21 13Q27 4 32 7T37 16" stroke="#69cce0" fill="none" stroke-width="3.5"/></g>',
+ '<path d="M25 7Q11 -1 22 1L27 4L30 1Q36 0 30 8Q44 11 40 24Q27 43 12 24Q8 10 25 7" fill="#716378"/><g fill="#fff3dd"><ellipse cx="20" cy="19" rx="4" ry="2.7"/><ellipse cx="32" cy="19" rx="4" ry="2.7"/><ellipse cx="26" cy="27" rx="4" ry="2"/></g>',
+ '<path d="M4 30H48L46 20Q34 19 30 6H22Q16 19 6 20Z" fill="#b2e6ef"/><path d="M4 31H48V25H4Z" fill="#fffcf0"/><path d="M14 19H38M19 14H33" stroke="#fff" stroke-width="3"/><circle cx="26" cy="18" r="4" fill="#ffda56"/>'
+]
+const wearSliders=[]
+function wearDefaults(key,stored={}){
+ const num=(k,d,min,max)=>Number.isFinite(stored?.[k])?clamp(stored[k],min,max):d
+ return {on:stored?.on===true,x:num('x',0,...wearLimits(key,'x')),y:num('y',0,...wearLimits(key,'y')),size:num('size',100,...wearLimits(key,'size'))}
+}
+function showWear(){
+ const enabled=!!meta?.wearable
+ $('wearPanel').hidden=!enabled;$('takeOff').disabled=!enabled
+ $('wearInfo').textContent=enabled?'':meta?'此模型缺少小扒菜的头部定位点。请选择小扒菜内置模型。':'正在读取角色…'
+ const active=wearKeys.some(k=>settings.wear[k].on)
+ $('wearTab').classList.toggle('active',enabled&&active)
+ wearKeys.forEach((k,j)=>{
+  const b=$('wearItems').children[j]
+  b.setAttribute('aria-pressed',String(settings.wear[k].on))
+  b.disabled=$('wearSelect').options[j].disabled=!meta?.wearMouth&&['pop','sock'].includes(k)
+  b.title=b.disabled?'当前模型缺少嘴部定位点':wearNames[j]
+ })
+ if($('wearSelect').selectedOptions[0]?.disabled)$('wearSelect').value='hat'
+ wearSliders.forEach(refresh=>refresh())
+}
+function changeWear(){
+ showWear();state.wear=settings.wear
+ if(location.port!=='17847')save(state.id,settings)
+ send()
+}
+wearKeys.forEach((key,j)=>{
+ const b=document.createElement('button')
+ b.innerHTML='<svg aria-hidden="true" viewBox="0 0 52 36" stroke="#553a4c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+wearIcons[j]+'</svg>'+wearNames[j]
+ b.onclick=()=>{
+  const opt=settings.wear[key]
+  setWorn(key,!opt.on);$('wearSelect').value=key;changeWear()
+ }
+ $('wearItems').append(b);$('wearSelect').add(new Option(wearNames[j],key))
+})
+for(const [field,title] of [['size','大小'],['x','左右位置'],['y','上下位置']]){
+ const row=document.createElement('label');row.className='slider'
+ row.innerHTML='<span>'+title+'</span><input type="range" step="1"><output></output>'
+ const input=row.children[1],out=row.lastChild
+ input.setAttribute('aria-label','饰品'+title)
+ input.oninput=()=>{
+  const opt=settings.wear[$('wearSelect').value]
+  opt[field]=input.valueAsNumber;setWorn($('wearSelect').value,true);changeWear()
+ }
+ wearSliders.push(()=>{
+  const k=$('wearSelect').value,v=settings.wear[k][field]
+  const [lo,hi]=wearLimits(k,field)
+  input.min=lo;input.max=hi;input.value=v;out.textContent=v+(field==='size'?'%':' px')
+ })
+ $('wearSliders').append(row)
+}
+$('wearSelect').onchange=showWear
+$('wearReset').onclick=()=>{
+ const k=$('wearSelect').value
+ settings.wear[k]=wearDefaults(k,{on:settings.wear[k].on});changeWear()
+}
+$('takeOff').onclick=()=>{for(const k of wearKeys)settings.wear[k].on=false;changeWear()}
 function selectModel(id){
  if(meta?.id===id&&state.id===id)return
  ext?.reset();state.revision=(state.revision||0)+1;state.id=id;state.fx=0;test(false);pitchTest(false);meta=null;$('toast').hidden=true
  settings={...defaults,map:{},zoom:id==='shiro'?1:2,...read(id)}
+ settings.wear=Object.fromEntries(wearKeys.map(k=>[k,wearDefaults(k,settings.wear?.[k])]))
+ showWear()
  $('models').value=id;$('express').replaceChildren();$('mapping').replaceChildren();$('modelInfo').textContent=''
  $('loading').hidden=false;$('loading').textContent='正在加载角色…';restore();update(false)
 }
@@ -133,7 +219,10 @@ function modelInfo(){
  $('modelInfo').textContent=info.params.length+' 个参数　·　'+info.names.length+' 个表情　·　'+(m?'口型 '+m:'未匹配开口参数')+(info.warn.length?'　'+info.warn.join('，'):'')
 }
 function ready(info){
- meta=info;pref.id=info.id;save('prefs',pref);$('loading').hidden=true
+ $('bodyControls').hidden=!info.params.includes('ParamReachX')
+ meta=info
+ if(!info.wearMouth){settings.wear.pop.on=false;settings.wear.sock.on=false}
+ showWear();state.wear=info.wearable?settings.wear:null;send();pref.id=info.id;save('prefs',pref);$('loading').hidden=true
  $('express').replaceChildren()
  const zh={smile:'微笑',sad:'难过',angry:'生气',surprised:'惊讶',shy:'害羞',sleepy:'困倦',gloom:'低落',gloomy:'低落'}
  for(let n of ['自然',...info.names]){let btn=document.createElement('button');btn.textContent=zh[String(n).toLowerCase()]||n;$('express').append(btn)}
@@ -204,7 +293,7 @@ addEventListener('message',e=>{
 })
 setTimeout(()=>{if(!$('loading').hidden)$('loading').textContent='请重启助手并检查图形加速'},18000)
 function demo(enabled){
- state.q={};state.mode=enabled?'demo':'idle'
+ state.shift=state.approach=0;$('shiftReadout').textContent='等待面捕';state.q={};state.mode=enabled?'demo':'idle'
  $('demo').textContent=enabled?'Ⅱ　停止':'▷　演示';$('demo').classList.toggle('on',enabled);send()
  status(enabled?'正在演示预设动作，摄像头未开启。':audio?'口型正跟随麦克风。开启面捕可同时跟踪头部和眼睛。':'开启面捕后正视镜头，自然闭嘴，保持一秒完成校准。')
 }
@@ -224,8 +313,13 @@ const bars=['识别张嘴','模型开口','转脸 X','抬头 Y','侧倾 Z'].map(
  }
 })
 $('bars').firstChild.title='相对自然闭嘴时的动作幅度。低于起动阈值时保持闭嘴。'
+let lastReach=null
 function meter(d){
+ lastReach=d.reach
+ if(d.resolution)$('resolution').textContent='预览内部画布　'+d.resolution+(settings.quality==='eco'?'　流畅模式关闭增强':'')
  let live=points&&neutral&&state.mode==='live',demo=state.mode==='demo'
+ $('shiftReadout').textContent=!Number.isFinite(d.reach)?'模型无探头绑定':live||demo?
+  '身体横移 '+Math.round(d.reach*100)+'%　前后 '+Math.round(d.approach*100)+'%':'等待面捕'
  let angles=testingPitch?d.angles:live?['AngleX','AngleY','AngleZ'].map(k=>state.q[k]):demo?d.angles:[null,null,null]
  ;[live?signal:null,d.mouth,...angles].forEach((x,i)=>bars[i](x))
  let [x,y,z]=angles,a=[]
@@ -375,13 +469,13 @@ async function load(){
  tracker=await FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:location.origin+'/vision/face_landmarker.task',delegate:'CPU'},runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true,outputFacialTransformationMatrixes:true})
  return tracker
 }
-function reset(){clearMesh();neutral=null;calibration=[];lastFace=performance.now();state.q={};send();status('正视镜头，保持双眼睁开、嘴巴自然闭合，等待校准。')}
+function reset(){clearMesh();neutral=null;calibration=[];lastFace=performance.now();state.shift=state.approach=0;$('shiftReadout').textContent='等待面捕';state.q={};send();status('正视镜头，保持双眼睁开、嘴巴自然闭合，等待校准。')}
 $('cal').onclick=reset
 function end(message){
  stopped++;let s=stream;stream=null;s?.getTracks().forEach(t=>t.stop());video.srcObject=null
  busy=false;$('camera').disabled=false;$('camera').classList.remove('on');$('camera').querySelector('span').textContent='开启面捕'
  $('cal').disabled=true;$('device').disabled=false;$('demo').disabled=false
- state.mode='idle';state.q={};clearMesh();send();describeInput('device');status(message||(audio?'已停止面捕。口型仍跟随麦克风。':'已停止面捕。角色正在待机。'))
+ state.mode='idle';state.shift=state.approach=0;$('shiftReadout').textContent='等待面捕';state.q={};clearMesh();send();describeInput('device');status(message||(audio?'已停止面捕。口型仍跟随麦克风。':'已停止面捕。角色正在待机。'))
 }
 function cameraError(e,stage){
  if(stage==='tracker'||stage==='play'){
@@ -438,7 +532,7 @@ function processFrame(session){
  if(now-lastFace>450){
   if(points)clearMesh();if(!neutral)calibration=[]
   status('未检测到人脸。请正对镜头并检查光线，角色暂时待机。')
-  if(Object.keys(state.q).length){state.q={};send()}
+  if(Object.keys(state.q).length){state.shift=state.approach=0;$('shiftReadout').textContent='等待面捕';state.q={};send()}
  }
  setTimeout(()=>processFrame(session),Math.max(6,34-(performance.now()-now)))
  }catch(e){if(session===stopped)cameraError(e,'tracker')}
@@ -450,7 +544,10 @@ function trackPose(data,now){
  let m=data.facialTransformationMatrixes[0].data,rad=180/Math.PI
  const p=data.faceLandmarks[0];if(!p)return
  const dist=(a,b)=>Math.hypot((p[a].x-p[b].x)*video.videoWidth,(p[a].y-p[b].y)*video.videoHeight)
- let raw={gap:dist(13,14)/Math.max(1,dist(61,291)),x:Math.atan2(m[8],m[10])*rad,y:Math.asin(limit(m[9]))*rad,z:Math.atan2(m[1],m[0])*rad,
+ // Temple midpoint follows translation better than the tip of the nose during yaw.
+ const centre=(p[234].x+p[454].x)*.5
+ const depth=Math.abs(m[14])
+ let raw={centre,depth,width:Math.max(.04,Math.abs(p[234].x-p[454].x)),height:dist(10,152),gap:dist(13,14)/Math.max(1,dist(61,291)),x:Math.atan2(m[8],m[10])*rad,y:Math.asin(limit(m[9]))*rad,z:Math.atan2(m[1],m[0])*rad,
  l:s.eyeBlinkLeft,r:s.eyeBlinkRight,jaw:s.jawOpen,smile:(s.mouthSmileLeft+s.mouthSmileRight-s.mouthFrownLeft-s.mouthFrownRight)/2,
  bx:(s.eyeLookInLeft+s.eyeLookOutRight-s.eyeLookOutLeft-s.eyeLookInRight)/2,by:(s.eyeLookUpRight+s.eyeLookUpLeft-s.eyeLookDownRight-s.eyeLookDownLeft)/2,
  bl:s.browOuterUpLeft+.5*s.browInnerUp-s.browDownLeft,br:s.browOuterUpRight+.5*s.browInnerUp-s.browDownRight}
@@ -468,7 +565,12 @@ function trackPose(data,now){
  const axis=(k,v,max)=>limit((settings['rev'+k]?-1:1)*v*settings[k],-max,max)
  signal=clamp(Math.max(d('jaw'),d('gap')*.7))
  const opening=clamp((signal-settings.threshold)*settings.gain)**.78
- state.q={AngleX:axis('X',mir*d('x'),23),AngleY:clamp(axis('Y',d('y'),20),...pitchRange()),AngleZ:axis('Z',mir*d('z'),14),
+ const dead=(v,d)=>Math.sign(v)*Math.max(0,Math.abs(v)-d)
+ state.shift=limit(mir*dead(d('centre')/neutral.width,.03)*2.1)
+ const scale=neutral.depth>1&&raw.depth>1?neutral.depth/raw.depth:raw.height/Math.max(1,neutral.height)
+ state.approach=limit(dead(scale-1,.025)*3.85)
+ const pitch=axis('Y',d('y'),40)
+ state.q={AngleX:axis('X',mir*d('x'),23),AngleY:clamp(pitch*(pitch>=0?settings.up:settings.down),...pitchRange()),AngleZ:axis('Z',mir*d('z'),14),
  EyeLOpen:blink(L),EyeROpen:blink(R),MouthOpenY:opening,MouthForm:limit(d('smile')*2.5),
  EyeBallX:limit(-mir*d('bx')*2.3),EyeBallY:limit(d('by')*2.2),BrowLY:limit(d('b'+L)*1.75),BrowRY:limit(d('b'+R)*1.75)}
  drawMesh();status('正在跟随你的动作。位置改变时，正视镜头再点「重新校准」。')
@@ -666,3 +768,89 @@ ext?.connect({
   return '已切换表情。'
  }
 })
+
+// Optional --verify --motion. Only the synthetic demo canvas is recorded.
+window.recordMotion=async()=>{
+ if(stream||audio||state.mode==='live'||location.port!=='17847')return
+ const wait=ms=>new Promise(done=>setTimeout(done,ms)),log=x=>host.postMessage('verify:'+x)
+ const before=structuredClone(settings)
+ try{
+  const draw=frame.contentWindow,source=frame.contentDocument.querySelector('canvas')
+  if(!meta.wearable)throw Error('missing head anchors')
+  $('wearTab').click();$('takeOff').click()
+  settings.zoom=0;settings.scale=1;settings.quality='qhd';restore();update(false)
+  const sheet=document.createElement('canvas');sheet.width=1840;sheet.height=495
+  const ink=sheet.getContext('2d')
+  const poses=[[0,0,0,[]],[0,0,0,[4,5]],[14,8,9,[1,3,4,5]],[-12,-5,-8,[5]],[-22,20,-13,[5,3]],[23,-20,14,[5]],[23,20,14,[5,1]],[-23,-20,-14,[5,3]]]
+  for(const [j,[x,y,z,keys]] of poses.entries()){
+   state.mode='live';state.q={AngleX:x,AngleY:y,AngleZ:z,MouthOpenY:j===3?.55:0,MouthForm:.6,EyeLOpen:1,EyeROpen:j===2?0:1}
+   $('takeOff').click()
+   for(const key of keys)$('wearItems').children[key].click()
+   if(headwear.filter(k=>state.wear[k].on).length>1)throw Error('headwear conflict')
+   await wait(710)
+   const alpha=draw.testAlpha(keys.includes(5))
+   // At extreme tilt a shoulder can enter the bottom of the close-up.
+   // testAlpha also checks every pixel against the same pose without cloth.
+   log('pose '+j+' corners '+alpha.corners+' error '+alpha.err)
+   if(alpha.err||alpha.corners.slice(2).some(x=>x!==0))throw Error('accessory alpha')
+   draw.redrawDemo()
+   if(j===4)host.postMessage('wearSheet:'+sheet.toDataURL().split(',')[1])
+   const w=source.width/source.height*sheet.height
+   ink.save();ink.translate(460*(j%4),0);ink.beginPath();ink.rect(0,0,460,495);ink.clip()
+   ink.fillStyle=['#644457','#644457','#363954','#243249'][j%4];ink.fillRect(0,0,460,495)
+   ink.drawImage(source,230-w/2,0,w,495);ink.restore()
+  }
+  log('PASS headband kept original silhouette in 7 poses')
+  host.postMessage('wearSweep:'+sheet.toDataURL().split(',')[1])
+  // Use the live IPC / renderer path without opening capture devices.
+  state.mode='live'
+  for(const [z,x] of [[10,0],[0,-.6]]){
+   state.q={AngleX:0,AngleY:0,AngleZ:z,MouthOpenY:0}
+   state.shift=x
+   send();await wait(900)
+   log('live pose '+z+' '+x+' reach '+lastReach)
+   if(!(z?lastReach>.28:lastReach<-.54))throw Error('body follow failed')
+  }
+  demo(false)
+  for(const quality of ['eco','qhd','uhd','custom','standard']){
+   settings.quality=quality;restore();update(false);await wait(380)
+   log(quality+' '+source.width+'x'+source.height+' '+JSON.stringify(draw.testAlpha()))
+  }
+  settings.zoom=2;settings.scale=1.045;settings.quality='qhd';restore();update(false);await wait(750)
+  const c=document.createElement('canvas');c.width=1440;c.height=1080
+  const pen=c.getContext('2d',{alpha:false})
+  const type=['video/mp4;codecs=avc1.42002a','video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))
+  const rec=new MediaRecorder(c.captureStream(30),{mimeType:type,videoBitsPerSecond:13000000}),chunks=[]
+  const done=new Promise(resolve=>rec.onstop=resolve)
+  rec.ondataavailable=e=>chunks.push(e.data)
+  rec.start();demo(true)
+  let segment=-1
+  const start=performance.now()
+  while(performance.now()-start<12000){
+   await new Promise(requestAnimationFrame)
+   const part=Math.floor((performance.now()-start)/4000)
+   if(part!==segment){
+    segment=part;$('takeOff').click()
+    for(const k of ([[5],[5,3],[5,1,3]][part]||[5,1,3]))$('wearItems').children[k].click()
+   }
+   // Fixed framing keeps head-to-body proportions comparable throughout the take.
+   const h=1080,w=source.width/source.height*h
+   draw.redrawDemo()
+   pen.fillStyle='#303b53';pen.fillRect(0,0,c.width,h)
+   pen.drawImage(source,265-w*.5,0,w,h)
+   pen.fillStyle='#485572';pen.fillRect(529,36,2,h-72)
+   pen.drawImage(source,980-w*.825,-5,1.65*w,1.65*h)
+  }
+  rec.stop();await done
+  const blob=new Blob(chunks,{type})
+  const video=document.createElement('video'),url=URL.createObjectURL(blob)
+  video.muted=true;video.src=url
+  await new Promise((yes,no)=>{video.onloadeddata=yes;video.onerror=no})
+  log('clip '+type+' '+video.videoWidth+'x'+video.videoHeight+' bytes '+blob.size)
+  URL.revokeObjectURL(url)
+  const reader=new FileReader()
+  reader.onload=()=>host.postMessage('motionClip:'+(type.includes('mp4')?'mp4':'webm')+':'+reader.result.split(',')[1])
+  reader.readAsDataURL(blob)
+ }catch(e){log('motion error '+String(e))}
+ finally{settings=before;demo(false);restore();update(false)}
+}

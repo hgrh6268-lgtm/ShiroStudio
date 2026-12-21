@@ -23,7 +23,7 @@ static partial class Editor {
         if(args.Contains("--extension-worker")){Shiro.Extensions.ScriptWorker.Run();return;}
         safeExtensions=args.Contains("--safe-mode")||(Control.ModifierKeys&Keys.Control)!=0;
         checkExt=args.Contains("--verify-extensions");
-        tests=checkExt||args.Length==1 && args[0]=="--verify";
+        tests=checkExt||args.Length==1 && (args[0]=="--verify"||args[0]=="--verify-hd");
         if(tests)Directory.CreateDirectory(Tests);
         if(args.Length==2&&args[0]=="--batch")jobPath=Path.GetFullPath(args[1]);
         try{
@@ -43,7 +43,7 @@ static partial class Editor {
                 if(!File.Exists(file)||!File.ReadAllBytes(file).AsSpan().SequenceEqual(buf.ToArray())) File.WriteAllBytes(file,buf.ToArray());
             }
             CoreWebView2Environment.SetLoaderDllFolderPath(Root);
-            win=new Form{Text="Shiro Editor  ·  专业建模工坊",StartPosition=FormStartPosition.CenterScreen,
+            win=new Form{Text="Shiro Editor  ·  v0.1.1",StartPosition=FormStartPosition.CenterScreen,
                 MinimumSize=new Size(880,570),Icon=Icon.ExtractAssociatedIcon(Environment.ProcessPath!),BackColor=Color.FromArgb(246,248,252)};
             var area=Screen.PrimaryScreen!.WorkingArea;
             double factor=Math.Min(win.DeviceDpi/96d,Math.Min(area.Width*.95/1340,(area.Height-58d)/850));
@@ -172,7 +172,7 @@ win.Shown+=async (_,_)=>{
                         Send(new{type="sheetSaved"});
                     }
                 }
-                if(action=="init"){started=true;Send(new{type="ready",tests=tests&&!checkExt});if(!tests)Recent();return;}
+                if(action=="init"){started=true;Send(new{type="ready",tests=tests&&!checkExt,makeHD=tests&&Environment.GetCommandLineArgs().Contains("--verify-hd")});if(!tests)Recent();return;}
                 if(action=="getRecent"){Recent();return;}
                 if(action=="draftFolder"&&!automated){
                     Directory.CreateDirectory(DraftFolder);
@@ -190,7 +190,8 @@ win.Shown+=async (_,_)=>{
                         file=dlg.FileName;
                         if(string.Equals(Path.GetDirectoryName(file),DraftFolder,StringComparison.OrdinalIgnoreCase)&&file.EndsWith(".shiroproj",StringComparison.OrdinalIgnoreCase))pendingDraft=file;
                     }
-                    using var stream=file==null?Resource("ui/default.shiro"):File.OpenRead(file);
+                    bool sd=action=="sample"&&((m.TryGetProperty("standard",out var low)&&low.GetBoolean())||(tests&&Environment.GetCommandLineArgs().Contains("--verify-hd")));
+                    using var stream=file==null?Resource(sd?"ui/standard.shiro":"ui/default.shiro"):File.OpenRead(file);
                     pending=file;
                     Send(new{type="model",data=Load(stream),proj=file?.EndsWith(".shiroproj",StringComparison.OrdinalIgnoreCase)==true,title=file==null?"小扒菜":pendingDraft!=null?Friendly(file):Path.GetFileNameWithoutExtension(file),tests});
                 }
@@ -208,6 +209,13 @@ win.Shown+=async (_,_)=>{
                     }
                     Save(path,data);
                     Send(new{type="saved",proj,title=Path.GetFileName(path)});
+                }
+                if(tests&&action=="rigSample"){
+                    Save(Path.Combine(Tests,m.TryGetProperty("hd",out var hd)&&hd.GetBoolean()?"hd.shiro":"motion.shiro"),m.GetProperty("data").Deserialize<byte[][]>()!);
+                }
+                if(tests&&action=="comparison"){
+                    var file=m.GetProperty("shot").GetString() switch {"pose"=>"pose.png","swing"=>"swing.png","parts"=>"parts.png",_=>"detail.png"};
+                    File.WriteAllBytes(Path.Combine(Tests,file),m.GetProperty("data").GetBytesFromBase64());
                 }
                 if(tests&&action=="source"){
                     File.WriteAllBytes(Path.Combine(Tests,"sprout.psd"),m.GetProperty("psd").GetBytesFromBase64());

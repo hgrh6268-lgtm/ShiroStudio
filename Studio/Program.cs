@@ -27,7 +27,7 @@ static partial class Program {
  static WebApplication? srv;
  static Form window=null!;
  static WebView2 browser=null!;
- static bool verify,safeExtensions;
+ static bool verify,safeExtensions,motionDone;
  static string report="";
  static void Note(string text){if(verify)File.AppendAllText(report,text+Environment.NewLine);}
  [STAThread]
@@ -67,7 +67,7 @@ static partial class Program {
    srv=builder.Build();srv.Run(Handle);
    srv.StartAsync().GetAwaiter().GetResult();
    Note("Listening "+resources.Count);
-   window=new Form{Text="Shiro Studio  ·  日常版",StartPosition=FormStartPosition.CenterScreen,ClientSize=new Size(1152,774),MinimumSize=new Size(800,600),BackColor=Color.FromArgb(243,245,249),Icon=Icon.ExtractAssociatedIcon(Environment.ProcessPath!)};
+   window=new Form{Text="Shiro Studio  ·  v0.1.1",StartPosition=FormStartPosition.CenterScreen,ClientSize=new Size(1152,774),MinimumSize=new Size(800,600),BackColor=Color.FromArgb(243,245,249),Icon=Icon.ExtractAssociatedIcon(Environment.ProcessPath!)};
    var area=Screen.PrimaryScreen!.WorkingArea;
    var factor=Math.Min(window.DeviceDpi/96.0,Math.Min(area.Width*.90/1152,(area.Height-72)/774.0));
    window.ClientSize=new Size((int)(1152*factor),(int)(774*factor));
@@ -86,7 +86,7 @@ static partial class Program {
   res.Headers["X-Content-Type-Options"]="nosniff";
   res.Headers["Cross-Origin-Resource-Policy"]="same-origin";
   res.Headers["Permissions-Policy"]=url=="/"?"microphone=(self), camera=(self)":"microphone=(), camera=()";
-  res.Headers["Content-Security-Policy"]="default-src 'self'; img-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' blob:; worker-src 'self' blob:; style-src 'unsafe-inline' 'self'; frame-ancestors 'self'; base-uri 'none'";
+  res.Headers["Content-Security-Policy"]=(verify?"media-src blob:; ":"")+"default-src 'self'; img-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' blob:; worker-src 'self' blob:; style-src 'unsafe-inline' 'self'; frame-ancestors 'self'; base-uri 'none'";
   if(url.StartsWith("/asset/")){await Asset(ctx,url);return;}
   if(url=="/motion"){
    bool preview=req.Query.ContainsKey("preview");
@@ -188,6 +188,19 @@ static partial class Program {
     if(msg=="list"){ListItems();return;}
     if(msg is "model" or "folder" or "image"){window.BeginInvoke(new Action(()=>Browse(msg)));return;}
     if(msg=="copy"){try{Clipboard.SetText(Origin+"/obs");core.PostWebMessageAsString("copied");}catch{}return;}
+    if(verify&&(msg.StartsWith("wearSheet:")||msg.StartsWith("wearSweep:"))&&msg.Length<16000000){
+     var shotName=msg.StartsWith("wearSheet:")?"accessories.png":"wear-sweep.png";
+     File.WriteAllBytes(Path.Combine(home,shotName),Convert.FromBase64String(msg[10..]));
+     Note("wear sheet");return;
+    }
+    if(verify&&msg.StartsWith("motionClip:")&&msg.Length<48000000){
+     var chunk=msg.Split(':',3);
+     if(chunk.Length==3&&(chunk[1]=="mp4"||chunk[1]=="webm")){
+      File.WriteAllBytes(Path.Combine(home,"motion."+chunk[1]),Convert.FromBase64String(chunk[2]));
+      Note("clip "+chunk[1]);motionDone=true;
+     }
+     return;
+    }
     if(msg.StartsWith("verify:")){Note(msg);return;}
     if(msg.Length>4800||!msg.StartsWith("{")||msg.Contains('\n')||msg.Contains('\r'))return;
     try{
@@ -215,6 +228,12 @@ static partial class Program {
      await Task.Delay(phase=="up"?1250:phase=="down"?2500:1750);
      Note(phase+" "+await core.ExecuteScriptAsync("document.getElementById('bars').children[3].innerText"));
      using var shot=File.Create(Path.Combine(home,phase+".png"));await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,shot);
+    }
+    if(Environment.GetCommandLineArgs().Contains("--motion")){
+     await core.ExecuteScriptAsync("window.recordMotion();void 0");
+     await Task.Delay(2300);
+     using(var panel=File.Create(Path.Combine(home,"wardrobe.png")))await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,panel);
+     for(int i=0;i<320&&!motionDone;i++)await Task.Delay(125);
     }
     // Round-trip through the exact same importer and HTTP asset route as an external pack.
     var tmp=Path.Combine(home,"test-"+Guid.NewGuid().ToString("N")+".shiro");

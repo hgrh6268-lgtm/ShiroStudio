@@ -11,7 +11,7 @@ function showcase(t){
  const sin=Math.sin,cos=Math.cos,pi=Math.PI,clamp=x=>Math.max(0,Math.min(1,x)),smooth=x=>(x=clamp(x),x*x*(3-2*x)),pulse=(a,b,c,d)=>smooth((t-a)/(b-a))*(1-smooth((t-c)/(d-c))),f=2*pi*t/12
  const gazeX=.66*pulse(.6,1.1,2.3,2.9)-.75*pulse(2.55,3.2,4.1,4.8)+.24*pulse(6.9,7.4,8.5,9.3)
  const x=22*pulse(.75,1.75,2.1,3.4)-23*pulse(2.65,3.7,4.2,5.55)+14*pulse(6.7,7.8,8.35,9.5)-18*pulse(8.74,9.33,9.48,9.98)+17*pulse(9.54,10.07,10.27,10.91)-6*pulse(10.39,10.92,11,11.69)
- const y=5*sin(3*f)-10*pulse(4.45,4.87,4.96,5.45)+5*pulse(6.7,7.3,7.9,8.4)
+ const y=5*sin(3*f)+15*pulse(5.12,5.87,6.29,7)-10*pulse(4.45,4.87,4.96,5.45)+5*pulse(6.7,7.3,7.9,8.4)
  const z=-3*sin(2*f)-7.5*pulse(3.12,3.84,4.1,5.48)+9*pulse(6.5,7.6,8.4,9.22)-10*pulse(8.75,9.32,9.53,10.11)+10*pulse(9.6,10.13,10.3,10.82)-4*pulse(10.4,10.93,11,11.55)
  const open=1-pulse(.29,.41,.45,.62)-pulse(2.58,2.69,2.74,2.88)-pulse(4.68,4.81,4.9,5.1)-pulse(8.94,9.06,9.1,9.32)-pulse(10.62,10.77,10.85,11.07)
  const wink=pulse(7.21,7.42,7.89,8.14)

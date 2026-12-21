@@ -11,12 +11,14 @@ static partial class Program {
  class Item { public string id {get;set;}="";public string label {get;set;}=""; public string kind {get;set;}=""; }
  static readonly Regex SafeId=new Regex("^[0-9a-f]{32}$");
  static readonly Regex SafeAsset=new Regex(@"^(model\.json|mesh\.bin|texture\.png|image\.png)$");
- static readonly Lazy<Dictionary<string,byte[]>> DefaultModel=new(()=>{
-  using var stream=Asm!.GetManifestResourceStream(resources!["/default.shiro"])!;
+ static readonly Lazy<Dictionary<string,byte[]>> DefaultModel=new(()=>Embedded("/default.shiro"));
+ static readonly Lazy<Dictionary<string,byte[]>> StandardModel=new(()=>Embedded("/standard.shiro"));
+ static Dictionary<string,byte[]> Embedded(string path){
+  using var stream=Asm!.GetManifestResourceStream(resources![path])!;
   using var buffer=new MemoryStream();
   stream.CopyTo(buffer);buffer.Position=0;
   return ReadModel(buffer);
- });
+ }
  static Dictionary<string,byte[]> ReadModel(Stream file){
   using var zip=new ZipArchive(file,ZipArchiveMode.Read,true);
   Check(zip.Entries.Count==3,"需要包含三个文件的 .shiro 角色包。");
@@ -59,7 +61,8 @@ static partial class Program {
   var p=url.Split('/');
   if(p.Length!=4||(p[2]!="shiro"&&!SafeId.IsMatch(p[2]))||!SafeAsset.IsMatch(p[3])){ctx.Response.StatusCode=404;return;}
   if(p[2]=="shiro"){
-   if(!DefaultModel.Value.TryGetValue(p[3],out var data)){ctx.Response.StatusCode=404;return;}
+   var source=ctx.Request.Query.ContainsKey("standard")?StandardModel:DefaultModel;
+   if(!source.Value.TryGetValue(p[3],out var data)){ctx.Response.StatusCode=404;return;}
    ctx.Response.ContentType=p[3]=="texture.png"?"image/png":p[3]=="model.json"?"application/json":"application/octet-stream";
    await ctx.Response.Body.WriteAsync(data,ctx.RequestAborted);
    return;

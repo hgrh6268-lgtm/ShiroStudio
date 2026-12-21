@@ -1,7 +1,7 @@
 'use strict'
 const menu=$('layerMenu'),pane=document.querySelector('.left')
 function hideMenu(){menu.hidden=true}
-function categoryOf(l){return l.category||(S.workshop?'绘制图层':/FrontHair/.test(l.id)?'前发与耳朵':/Eye|Irid|Face|Nose|Mouth/.test(l.id)?'面部':'其他部件')}
+function categoryOf(l){return l.category||(/^(UpperSleeve|LowerSleeve|ArtMeshTopwear)[LR]$/.test(l.id)?(l.id.endsWith('L')?'左臂':'右臂'):'')||(S.workshop?'绘制图层':/FrontHair/.test(l.id)?'前发与耳朵':/Eye|Irid|Face|Nose|Mouth/.test(l.id)?'面部':'其他部件')}
 function groupNames(){return [...new Set([...(S.categories||[]),...list().map(categoryOf)])]}
 function newCategory(l,old){
  const k=prompt(old?'重命名分类':'新建图层分类',old||'新分类')?.trim()

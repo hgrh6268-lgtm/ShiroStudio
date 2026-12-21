@@ -31,7 +31,7 @@ function display(l){
  let f=l.name||l.id,k=l.id.match(/^ArtMeshFrontHair(\d*)$/)
  if(!k&&f.startsWith('front hair ')){const i=['tuft','ribbon','silver tine','ivory veil','ivory needle','crimson arc','mercury','ash blade','smoke veil','pearl lining','slate lining','crown','under fringe','snow tip','frame pearl','frame ash','slate tip','pearl coil','graphite coil','garnet','ivory bob','graphite bob','pearl flick','ash flick','frost wisp','graphite wisp','lynx'].indexOf(f.slice(11));if(i>=0)return aliases[i]}
  if(k&&f.startsWith('front hair '))return aliases[(+k[1]||1)-1]||f
- const labels={'mouth close':'闭嘴','mouth open':'张嘴','eye close':'闭眼','eyelash':'上睫毛','eyelash lower':'下睫毛',irides:'虹膜',eyewhite:'眼白',eyebrow:'眉毛',nose:'鼻子',face:'脸部','neck shade':'颈部阴影',neck:'脖子',topwear:'卫衣','back hair nape':'后发','topwear sleeve':'衣袖',bottomwear:'裙子',legwear:'腿部'}
+ const labels={'mouth close':'闭嘴','mouth open':'张嘴','eye close':'闭眼','eyelash':'上睫毛','eyelash lower':'下睫毛',irides:'虹膜',eyewhite:'眼白',eyebrow:'眉毛',nose:'鼻子',face:'脸部','neck shade':'颈部阴影',neck:'脖子',topwear:'卫衣','back hair nape':'后发','topwear sleeve':'手掌','upper sleeve':'大臂 · 上袖','lower sleeve':'小臂 · 下袖',bottomwear:'裙子',legwear:'腿部'}
  let loc=/-l$/.test(f)?'左':/-r$/.test(f)?'右':''
  return labels[f.replace(/-[lr]$/,'')]?loc+labels[f.replace(/-[lr]$/,'')]:f
 }
@@ -115,7 +115,7 @@ function save(project){
  if(!S||drag||!$('loading').hidden||document.querySelector('dialog[open]'))return
  try{busy('正在写入模型…');send(project?'project':'save',{title,data:packed(project)})}catch(e){err(e)}
 }
-function openFile(type){afterSave(()=>{busy('正在打开…');send(type)})}
+function openFile(type){afterSave(()=>{busy('正在打开…');send(type,{standard:type==='sample'&&gl.getParameter(gl.MAX_TEXTURE_SIZE)<8192})})}
 let fresh=true
 function pickArt(isNew){fresh=isNew;$('files').value='';$('files').click()}
 async function importArt(files,isNew){
@@ -196,9 +196,16 @@ function focusLayer(){
  zoom=Math.min(18,vp.clientWidth*.7/(w||1),vp.clientHeight*.65/(h||1))
  ox=vp.clientWidth*.5-(x+w/2)*zoom;oy=vp.clientHeight*.46-(y+h/2)*zoom;paint()
 }
+let followPreview=null
 function evaluate(dt){
  if(!model)return
  let p=model.parameters,q=playing?showcase(clock%12):{}
+ if(!playing)followPreview=null
+ else if(S.parameters.ParamReachX){
+  followPreview??=createFollow()
+  q.BodyAngleX=q.AngleX*.28;q.BodyAngleY=q.AngleY*.23;q.BodyAngleZ=q.AngleZ*.31
+  Object.assign(q,followPreview(q,dt,followDemo(clock%12)))
+ }
  for(let i=0;i<p.count;i++){
   let k=p.ids[i],v=pose[k]??p.defaultValues[i],move=q[k.replace(/^Param/,'')]
   if(Number.isFinite(move))v=move
@@ -521,6 +528,7 @@ function buttons(){
 function refresh(){
  if(!S)return
  sanitizeMode()
+ $('bodyBind').disabled=!model
  $('auto').disabled=!S?.workshop||!model
  $('auto').title=S?.workshop?'按图层用途批量绑定':'从 PSD 或 PNG 新建工程后可用'
  $('demo').disabled=$('save').disabled=$('solo').disabled=!model
@@ -531,7 +539,7 @@ for(let b of all('[data-tab]'))b.onclick=()=>{if(S){if(mode==='warp'||mode==='we
  if(tab==='warp'){let active=lineage(current()).find(g=>g.type==='grid');if(active)chooseWarp(active)}
  if(tab==='spring')chainFocus=''
  $('side').scrollTop=0;refresh()}}
-for(let k of ['all','project','solo','query','save','demo','undo','redo'])$(k).disabled=true
+for(let k of ['all','project','solo','query','save','demo','undo','redo','bodyBind'])$(k).disabled=true
 $('hint').textContent='支持分层 PSD、PNG、.shiroproj 和 .shiro'
 $('total').textContent='0';$('size').textContent='未创建工程'
 el($('layers'),'div','empty','拖入分层 PSD 或 PNG 开始制作。右键点击图层可分类、复制或翻转。')

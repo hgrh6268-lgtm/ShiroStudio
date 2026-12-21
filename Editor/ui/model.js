@@ -2,6 +2,7 @@
 // Mutable project state. Textures are immutable between atlas rebuilds.
 let S,B,A,rawPNG,selection='',model,view,pose={},title='',mode='pick',tab='part',scope='base',playing=false
 const paramLabels={AngleX:'转脸 X',AngleY:'抬头 Y',AngleZ:'侧倾 Z',EyeLOpen:'左眼开合',EyeROpen:'右眼开合',MouthOpenY:'张嘴',MouthForm:'嘴角',EyeBallX:'视线 X',EyeBallY:'视线 Y',BrowLY:'左眉高度',BrowRY:'右眉高度',BrowLAngle:'左眉角度',BrowRAngle:'右眉角度',BodyAngleX:'身体 X',BodyAngleY:'身体 Y',BodyAngleZ:'身体 Z',Breath:'呼吸',HairFront2Y:'耳朵摆动',EyeLSmile:'左笑眼',EyeRSmile:'右笑眼',A:'口型 A',I:'口型 I',U:'口型 U',E:'口型 E',O:'口型 O'}
+const initialChannels=Object.keys(paramLabels)
 const label=id=>paramLabels[id.replace(/^Param/,'')]||id.replace(/^Param/,'')
 const list=()=>S.layers.filter(l=>l.type==='mesh').sort((a,b)=>b.order-a.order)
 const current=()=>S.layers.find(l=>l.id===selection)
@@ -11,7 +12,7 @@ const newID=()=>crypto.randomUUID().replaceAll('-','').slice(0,12)
 function blank(w,h){
  ensure([w,h].every(x=>Number.isInteger(x)&&x>=16&&x<=8192),'画布宽高应为 16 ~ 8192 整数')
  let parameters={}
- for(const k of Object.keys(paramLabels))parameters['Param'+k]=k==='AngleX'||k==='AngleZ'?[-30,0,30]:k==='AngleY'?[-20,0,20]:k.startsWith('Body')?[-10,0,10]:k.endsWith('Open')?[0,1,1]:['MouthOpenY','Breath','EyeLSmile','EyeRSmile','A','I','U','E','O'].includes(k)?[0,0,1]:[-1,0,1]
+ for(const k of initialChannels)parameters['Param'+k]=k==='AngleX'||k==='AngleZ'?[-30,0,30]:k==='AngleY'?[-20,0,20]:k.startsWith('Body')?[-10,0,10]:k.endsWith('Open')?[0,1,1]:['MouthOpenY','Breath','EyeLSmile','EyeRSmile','A','I','U','E','O'].includes(k)?[0,0,1]:[-1,0,1]
  return {spec:{format:'shiro',version:1,size:[w,h],layers:[],parameters,expressions:[],springs:[],workshop:1},buf:new Float32Array(1),atlas:makeCanvas(2,2)}
 }
 function append(a){

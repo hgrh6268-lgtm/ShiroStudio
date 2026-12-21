@@ -3,7 +3,7 @@
 <div id="stage">
  <div id="decor"><i>✦</i><i>✦</i></div>
  <iframe src="/obs" title="角色预览" allow="camera 'none'; microphone 'none'"></iframe>
- <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><defs><linearGradient id="shiro" x2=".55" y2="1"><stop stop-color="#354f76"/><stop offset="1" stop-color="#11213e"/></linearGradient></defs><rect x="3" y="3" width="122" height="122" rx="31" fill="url(#shiro)"/><path transform="translate(12 0)" d="M 83 26 L 72 42 H 50 C 39 42 36 49 47 52 L 69 58 C 94 65 80 102 50 102 H 18 L 29 86 H 55 C 67 86 70 79 59 76 L 37 70 C 12 63 26 26 56 26 Z" fill="#fff"/></svg>Shiro<span>STUDIO　/　日常版</span></div>
+ <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><defs><linearGradient id="shiro" x2=".55" y2="1"><stop stop-color="#354f76"/><stop offset="1" stop-color="#11213e"/></linearGradient></defs><rect x="3" y="3" width="122" height="122" rx="31" fill="url(#shiro)"/><path transform="translate(12 0)" d="M 83 26 L 72 42 H 50 C 39 42 36 49 47 52 L 69 58 C 94 65 80 102 50 102 H 18 L 29 86 H 55 C 67 86 70 79 59 76 L 37 70 C 12 63 26 26 56 26 Z" fill="#fff"/></svg>Shiro<span>STUDIO　/　v0.1.1</span></div>
  <button id="openExtensions" title="管理扩展"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 3v7M14 6.5h7"/></svg>扩展</button><button id="goBg" title="更换背景"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="M4 18l5-5 3 3 4-4 5 5"/></svg>更换背景</button>
  <div id="loading">正在加载角色…</div>
  <div id="zoom"><button>特写</button><button>半身</button><button>全身</button></div>
@@ -25,7 +25,7 @@
    <div id="bars"></div>
   </div>
  </section>
- <nav id="tabs"><button>面捕</button><button id="audioTab">麦克风</button><button id="deskTab">悬浮窗</button><button>表情</button><button>模型</button><button>背景</button></nav>
+ <nav id="tabs"><button>面捕</button><button id="audioTab">麦克风</button><button id="deskTab">悬浮窗</button><button>表情</button><button>模型</button><button>背景</button><button id="wearTab">饰品</button></nav>
  <div id="pages">
   <section>
    <div class="row settings"><h2>跟随方向</h2><label><input type="checkbox" id="mirror">镜像跟随</label></div>
@@ -34,6 +34,11 @@
    <p class="tip">小声说话时嘴不动，调高灵敏度或降低阈值。闭嘴也动时，提高阈值。</p>
    <div class="row minor"><h2>头部方向</h2><div class="row"><button class="text" id="pitchTest" title="让预览和桌面角色先抬头再低头，不影响 OBS">测试抬头 / 低头</button><button class="text" id="reset">恢复默认</button></div></div>
    <div id="axes"></div>
+   <div id="pitchGain"></div>
+   <div id="bodyControls" hidden>
+    <div class="row minor"><h2>全身联动</h2><span id="shiftReadout">等待面捕</span></div>
+    <div id="posture"></div><p class="tip">「侧倾带腰」控制歪头时的重心移动。手摆得太快时，降低「摆臂灵敏度」。用「向外摆幅」和「身后摆幅」分别调节两侧行程。演示最后 4 秒可看快速换向。</p>
+   </div>
    <div class="row minor"><h2>眼睛与平滑</h2></div>
    <div id="extra"></div>
    <p class="tip">方向和灵敏度按模型保存。侧倾指耳朵靠近肩膀的动作。</p>
@@ -64,6 +69,10 @@
    <div class="row minor"><h2>模型库</h2><button class="text" id="folder">从文件夹导入</button></div>
    <p>将 .shiro 文件拖到窗口，或点击「导入模型」。导入后可在顶部切换角色。</p>
    <div id="modelInfo"></div>
+   <div class="row minor settings"><h2>渲染画质</h2><select id="quality" aria-label="渲染画质">
+   <option value="eco">流畅 · 720p</option><option value="standard">标准 · 自动</option><option value="qhd">2K · 1440p</option><option value="uhd">4K · 2160p</option><option value="custom">自定义倍率</option></select></div>
+   <div id="customQuality" hidden></div><div id="sharpness"></div>
+   <p id="resolution" class="tip"></p><p class="tip">档位按像素总量等比渲染。OBS 输出尺寸由来源宽高决定，卡顿时可降低档位。</p>
    <div class="row minor"><h2>构图</h2><button class="text" id="center">重置位置</button></div>
    <div id="crop"></div>
    <div class="row minor"><h2>参数映射</h2><button class="text" id="auto">自动匹配</button></div>
@@ -77,6 +86,16 @@
    <select id="images" aria-label="已导入的背景图"><option value="">选择已导入的背景图</option></select>
    <div class="row minor"><h2>直播背景</h2><label><input type="checkbox" id="sync">同步至 OBS</label></div>
    <p id="bgNote"></p>
+  </section>
+  <section hidden id="wardrobe">
+   <div class="row minor"><h2>角色饰品</h2><button class="text" id="takeOff">全部摘下</button></div>
+   <p id="wearInfo" class="note"></p>
+   <div id="wearPanel" hidden>
+    <div id="wearItems"></div>
+    <div class="row minor"><h2><label for="wearSelect">微调</label>　<select id="wearSelect"></select></h2><button class="text" id="wearReset">恢复位置和大小</button></div>
+    <div id="wearSliders"></div>
+    <p class="tip">圣诞帽、丝袜头套和三角裤头巾三选一，其余饰品可叠加。按角色保存，预览、悬浮窗和 OBS 同步显示。</p>
+   </div>
   </section>
  </div>
  <footer class="row"><button id="openObs"><span id="output">OBS 透明输出</span>　›</button><button class="sub" id="copy">复制地址</button></footer>

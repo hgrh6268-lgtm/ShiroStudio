@@ -151,6 +151,7 @@ async function docsTest(){
 }
 async function verify(m){
  window.testing=true
+ if(m.type==='ready')window.makeHD=m.makeHD
  if(m.type==='ready'){await shot('start');return}
  if(m.type==='captured'){
   if(m.shot==='start'){send('sample');return}
@@ -192,7 +193,22 @@ async function verify(m){
   save(true);return
  }
  if(m.type==='model'){
-  ensure(list().length===52,'示例数错误')
+  ensure(list().length===56&&['UpperSleeveL','LowerSleeveL','UpperSleeveR','LowerSleeveR'].every(id=>model.nodes.get(id)?.xy.length>0),'示例缺少分段袖子')
+  if(A.width===4096&&window.makeHD)detailSheet()
+  if(!S.parameters.ParamReachX){
+   buildBodyRig();rebuild();resetPose()
+   send('rigSample',{data:packed(false)})
+  }
+  motionSheet()
+  armSheets()
+  if(A.width===4096&&window.makeHD){
+   const data=packed(false),hi=doubleDetail(A)
+   const png=await new Promise(r=>hi.toBlob(r,'image/png'))
+   ensure(png&&png.size<67108864,'高清贴图导出失败')
+   data[2]=encode(new Uint8Array(await png.arrayBuffer()))
+   send('rigSample',{data,hd:true})
+   hi.width=1
+  }
   choose('ArtMeshFrontHair27',true);mode='mesh';scope='shape';snapKeys(current());refresh()
   let v=selectedNode(),x=v.xy[0],y=v.xy[1];pose.ParamAngleX=30;paint()
   startDrag(v.xy[0]*zoom+ox,v.xy[1]*zoom+oy);shiftDrag(4,2);finishDrag()
@@ -225,7 +241,105 @@ async function verify(m){
   ensure(pose.ParamEyeLOpen===0,'表情预览失败')
   tab='part';resetPose();playing=true;for(let i=0;i<60;i++){clock=i*.1;evaluate(.033);ensure(model.meshes.every(m=>m.xy.every(Number.isFinite)),'模拟失败')}
   paint();ensure(gl.getError()===gl.NO_ERROR,'GL error')
+  resetPose()
+  ensure(!S.parameters.ParamReachX&&edit(()=>buildBodyRig(.36,.76,.77)),'新工程联动失败')
+  const testRig=await unpack(packed(false));ensure(testRig.spec.parameters.ParamReachX,'联动导出失败')
+  history(true);ensure(!S.parameters.ParamReachX,'撤销联动失败')
+  report.push('body rig on new artwork, export and undo')
   report.push('saved and reloaded project, delete + undo, physics, WebGL');save(false);return
  }
  if(m.type==='saved')send('finish',{report:'PASS '+report.join('\n')})
+}
+function detailSheet(){
+ resetPose();evaluate(0)
+ const regions=[]
+ for(const m of model.meshes){
+  if(Math.min(...m.xy.filter((_,i)=>i%2))>460)continue
+  const x=m.uv.filter((_,i)=>!(i%2)),y=m.uv.filter((_,i)=>i%2)
+  regions.push([Math.min(...x)*A.width-5,Math.min(...y)*A.height-5,Math.max(...x)*A.width+5,Math.max(...y)*A.height+5])
+ }
+ const c=makeCanvas(1346,962),ctx=c.getContext('2d')
+ ctx.fillStyle='#2f3b52';ctx.fillRect(0,0,c.width,c.height)
+ for(let i=0;i<2;i++){
+  let r=i?renderer(model,doubleDetail(A,regions)):view
+  let x=i*674
+  ctx.fillStyle='#f9faff';ctx.font='bold 22px Microsoft YaHei';ctx.fillText(i?'B    2× 精细采样':'A    原贴图',x+26,38)
+  for(let [y,h,k,left,top] of [[58,650,2,378,137],[714,248,5,419,306]]){
+   r.draw(k,-left*k,-top*k,new Set(),null,[672,h])
+   ctx.drawImage(canvas,x,y)
+  }
+  if(i)r.dispose()
+ }
+ ctx.fillStyle='#8694ac';ctx.fillRect(672,0,2,c.height)
+ send('comparison',{shot:'face',data:c.toDataURL().split(',')[1]})
+ paint()
+}
+
+function motionSheet(){
+ const c=makeCanvas(1560,1096),p=c.getContext('2d')
+ p.fillStyle='#303b53';p.fillRect(0,0,c.width,c.height)
+ const poses=[['左探',-18,1,-7,-.75,0],['正面',0,0,0,0,0],['轻微前倾',0,0,0,0,1],['右探侧倾',12,8,12,.75,.35]]
+ for(let [i,[title,x,y,z,shift,approach]] of poses.entries()){
+  resetPose()
+  const follow=createFollow(),saved=model
+  model=createShiro(S,B.buffer)
+  for(let frame=0;frame<=66;frame++){
+   const f=.5-.5*Math.cos(Math.PI*Math.min(1,frame/45))
+   const q={AngleX:x*f,AngleY:y*f,AngleZ:z*f,BodyAngleX:x*.28*f,BodyAngleY:y*.23*f,BodyAngleZ:z*.31*f}
+   Object.assign(q,follow(q,1/60,{shift:shift*f,approach:approach*f}))
+   for(const [k,v] of Object.entries(q))pose['Param'+k]=v
+   evaluate(0);model.step(1/60);model.update()
+  }
+  for(const m of saved.meshes)m.xy.set(model.nodes.get(m.id).xy)
+  model=saved
+  view.draw(.465,195-544*.465,12,new Set(),null,[390,1040]);p.drawImage(canvas,i*390,52)
+  p.fillStyle='#e8edf9';p.font='bold 22px Microsoft YaHei';p.fillText(title,i*390+24,42)
+  p.fillStyle='#52627b';if(i)p.fillRect(i*390,0,1,1096)
+ }
+ send('comparison',{shot:'pose',data:c.toDataURL().split(',')[1]})
+ resetPose();paint()
+}
+
+function armSheets(){
+ const c=makeCanvas(1500,1000),p=c.getContext('2d')
+ const draw=(i,caption,hidden=new Set())=>{
+  let x=(i%3)*500,y=Math.floor(i/3)*500
+  p.fillStyle='#303b53';p.fillRect(x,y,500,500)
+  view.draw(.556,250-544*.556,45-468*.556,hidden,null,[500,500])
+  p.drawImage(canvas,x,y)
+  p.fillStyle='#92a8c8';p.fillRect(x,y,1,500);p.fillRect(x,y,500,1)
+  p.font='bold 18px Microsoft YaHei';p.fillStyle='#edf1fa';p.fillText(caption,x+20,y+30)
+ }
+ const allParts=['ArtMeshTopwear','UpperSleeveR','LowerSleeveR','ArtMeshTopwearR','UpperSleeveL','LowerSleeveL','ArtMeshTopwearL']
+ const parts=[['原位组合',allParts],['卫衣主体',[allParts[0]]],['左右大臂',[allParts[1],allParts[4]]],['左右小臂',[allParts[2],allParts[5]]],['左右手掌',[allParts[3],allParts[6]]],['双臂组合',allParts.slice(1)]]
+ resetPose();evaluate(0)
+ parts.forEach(([caption,ids],i)=>draw(i,caption,new Set(model.meshes.map(m=>m.id).filter(k=>!ids.includes(k)))))
+ send('comparison',{shot:'parts',data:c.toDataURL().split(',')[1]})
+ const old=model;model=createShiro(S,B.buffer)
+ playing=true;let n=0,framesChecked=0
+ const alpha=new Uint8Array(1000*506*4)
+ for(let j=0;j<720;j++){
+  clock=j/60;evaluate(1/60)
+  if(j%12===0){
+   for(const m of old.meshes)m.xy.set(model.nodes.get(m.id).xy)
+   view.draw(1,-44,-600,new Set(),null,[1000,506])
+   gl.readPixels(0,0,1000,506,gl.RGBA,gl.UNSIGNED_BYTE,alpha)
+   for(let row=0;row<506;row++){
+    const at=x=>alpha[4*(row*1000+x)+3]
+    let a=0,b=999
+    while(a<b&&at(a)<200)a++
+    while(b>a&&at(b)<200)b--
+    ensure(b-a>230,'袖口检查缺少画面')
+    for(let x=a+15;x<b-15;x++)ensure(at(x)>15||at(x+1)>15,'卫衣透底 f='+j+' x='+(44+x)+' y='+(1105-row))
+   }
+   framesChecked++
+  }
+  if([502,535,555,576,597,681].includes(j)){
+   for(const m of old.meshes)m.xy.set(model.nodes.get(m.id).xy)
+   draw(n++,clock.toFixed(2)+' s')
+  }
+ }
+ report.push('hoodie alpha coverage on '+framesChecked+' rendered frames')
+ model=old;clock=0;resetPose();paint()
+ send('comparison',{shot:'swing',data:c.toDataURL().split(',')[1]})
 }

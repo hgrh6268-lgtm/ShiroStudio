@@ -13,6 +13,7 @@ fixed/
 *.shiro
 !Studio/ui/default.shiro
 !Editor/ui/default.shiro
+!Shared/standard.shiro
 *.pfx
 *.pem
 *.key

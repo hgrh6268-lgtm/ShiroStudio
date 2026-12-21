@@ -39,12 +39,13 @@ function renderer(model,atlas){
  }
  
  
- function draw(scale,ox,oy,hidden,solo){
-  const area=Math.max(1,canvas.clientWidth*canvas.clientHeight),ratio=Math.min(2,Math.max(1,Math.sqrt(1900000/area)))
-  const W=Math.max(1,Math.round(canvas.clientWidth*ratio)),H=Math.max(1,Math.round(canvas.clientHeight*ratio))
+ function draw(scale,ox,oy,hidden,solo,size){
+  const cw=size?.[0]||canvas.clientWidth,ch=size?.[1]||canvas.clientHeight
+  const area=Math.max(1,canvas.clientWidth*canvas.clientHeight),ratio=size?1:Math.min(2,Math.max(1,Math.sqrt(1900000/area)))
+  const W=Math.max(1,Math.round(cw*ratio)),H=Math.max(1,Math.round(ch*ratio))
   if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
   gl.viewport(0,0,W,H);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)
-  gl.uniform4f(cam,2*scale/canvas.clientWidth,-2*scale/canvas.clientHeight,2*ox/canvas.clientWidth-1,1-2*oy/canvas.clientHeight)
+  gl.uniform4f(cam,2*scale/cw,-2*scale/ch,2*ox/cw-1,1-2*oy/ch)
   order.sort((i,j)=>D[i].order-D[j].order)
   for(const i of order){
    if(hidden.has(D[i].id)||(solo&&solo!==D[i].id)||D[i].opacity<.001)continue

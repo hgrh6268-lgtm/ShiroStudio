@@ -94,3 +94,14 @@ body.model-drop::after{content:'松开以导入 .shiro 角色包';position:fixed
 
 .brand{padding-left:51px;line-height:1.05}.brand svg{width:43px;height:43px;position:absolute;left:0;top:2px;filter:drop-shadow(0 1px 4px #0b132340)}
 @media(max-width:1030px){.brand{padding-left:40px}.brand svg{width:34px;height:34px}}
+
+#tabs button{padding:0 4px;font-size:13px}
+#wearTab.active:before{content:'';width:6px;height:6px;background:#169672;position:absolute;right:3px;top:8px;border-radius:50%}
+#wearItems{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:8px 0 16px}
+#wearItems button{height:78px;flex-direction:column;gap:3px;border:1px solid #dbe1ec;background:#fff;color:#475572;position:relative;font-size:13px}
+#wearItems button[aria-pressed=true]{background:#edf3ff;color:#304979;border-color:#6b86bc}
+#wearItems button[aria-pressed=true]:after{content:'✓';position:absolute;right:6px;top:6px;background:#385480;border-radius:50%;width:16px;font-size:11px;line-height:16px;color:white}
+#wearItems svg{width:45px;height:36px}
+#wearItems button:hover{border-color:#6982a9}
+#wearSelect{height:30px;min-width:110px}
+#wearInfo:empty{display:none}

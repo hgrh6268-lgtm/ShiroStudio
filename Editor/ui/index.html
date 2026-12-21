@@ -12,7 +12,7 @@
 <section class="stage">
 <div class="bar">
 <div class="flex" id="tools"><button data-i="pointer" data-mode="pick" title="点选部件 V">选择</button><button data-mode="move" data-i="move" title="移动当前图层 M">移动</button><button data-mode="mesh" data-i="mesh" title="拖动网格上的顶点 G">网格</button><button data-mode="hand" data-i="hand" title="平移画布 Space"></button></div>
-<span class="fill"></span><button id="auto" data-i="mesh" title="给新建角色指定部件用途" disabled>快速绑定</button><button id="demo" data-i="play">动作预览</button>
+<span class="fill"></span><button id="bodyBind" title="全身立绘的探头、手臂和衣摆">全身联动</button><button id="auto" data-i="mesh" title="给新建角色指定部件用途" disabled>快速绑定</button><button id="demo" data-i="play">动作预览</button>
 </div>
 <div id="viewport"><canvas id="scene"></canvas><canvas id="overlay"></canvas>
 <div class="pal"><button title="深色" data-bg="night"></button><button title="浅色" data-bg="light"></button><button title="透明棋盘" data-bg="clear"></button><button title="绿幕" data-bg="green"></button></div>
@@ -25,6 +25,11 @@
 <div class="heading"><h2>姿态预览</h2><span class="fill"></span><button id="reset" data-i="reset">复位</button></div>
 <div id="params"></div></div></aside></main>
 <input type="file" multiple accept=".png,.psd" hidden id="files">
+<dialog id="rigDialog"><h1>全身联动</h1><p>适合居中站立、双手自然下垂的全身立绘。先完成快速绑定，再按画布顶部到关节的距离填写高度百分比。</p>
+<div class="row"><label>肩膀高度 %</label><input id="shoulderY" type="number" step=".5" value="24"></div>
+<div class="row"><label>腰部高度 %</label><input id="hipY" type="number" step=".5" value="51.5"></div>
+<div class="row"><label>手腕高度 %</label><input id="wristY" type="number" step=".5" value="53.5"></div>
+<div class="line"><form method="dialog"><button>取消</button></form><button id="applyBody" class="primary">添加联动</button></div></dialog>
 <dialog id="start">
 <h1>新建角色工程</h1><p>导入分层立绘，或创建一个空画布。</p>
 <div class="line"><button id="fromArt" data-i="folder" class="primary">从 PSD / PNG 新建</button></div>
@@ -46,5 +51,5 @@
 <h3>预览和导出</h3><p>姿态滑杆只用于预览，点「表情」可将当前姿态保存成表情。Ctrl+Z 撤销，Ctrl+Y 重做，Ctrl+S 保存草稿，Ctrl+Shift+S 另存工程副本，点「导出模型」生成新包。回到 Shiro 日常版点「导入模型」。本编辑器仅支持 Shiro v1。</p>
 <button class="primary" id="ok">开始编辑</button></dialog>
 <div id="loading">正在打开模型…</div>
-<script src="engine.js"></script><script src="animate.js"></script><script src="renderer.js"></script><script src="psd.js"></script><script src="model.js"></script><script src="binding.js"></script><script src="channels.js"></script><script src="keyforms.js"></script><script src="workshop.js"></script><script src="physics.js"></script><script src="drafts.js"></script><script src="extensions.js"></script><script src="editor.js"></script><script src="layerActions.js"></script><script src="batch.js"></script><script src="check.js"></script>
+<script src="engine.js"></script><script src="follow.js"></script><script src="animate.js"></script><script src="renderer.js"></script><script src="psd.js"></script><script src="model.js"></script><script src="binding.js"></script><script src="channels.js"></script><script src="keyforms.js"></script><script src="workshop.js"></script><script src="physics.js"></script><script src="drafts.js"></script><script src="extensions.js"></script><script src="editor.js"></script><script src="layerActions.js"></script><script src="batch.js"></script><script src="bodyRig.js"></script><script src="detail.js"></script><script src="check.js"></script>
 </body></html>

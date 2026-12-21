@@ -6,20 +6,20 @@ const clamp=(x,l,h)=>Math.min(h,Math.max(l,x))
 function ensure(ok,message){if(!ok)throw Error(message)}
 function image(url){return new Promise((resolve,reject)=>{let im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(Error('贴图解码失败'));im.src=url})}
 async function read(url){let res=await fetch(url);ensure(res.ok,'找不到已导入的模型，请重新导入');return res}
-async function getData(id){
+async function getData(id,standard=false){
  ensure(id===builtin||/^[a-f0-9]{32}$/.test(id),'模型标识无效')
  const base='/asset/'+id+'/'
  const [spec,bytes,atlas]=await Promise.all([
-  read(base+'model.json').then(r=>r.json()),read(base+'mesh.bin').then(r=>r.arrayBuffer()),image(base+'texture.png')
+  read(base+'model.json').then(r=>r.json()),read(base+'mesh.bin').then(r=>r.arrayBuffer()),image(base+'texture.png'+(standard?'?standard':''))
  ])
- return {spec,bytes,imgs:[atlas],exp:spec.expressions||[],lip:[],warn:[]}
+ return {spec,bytes,imgs:[atlas],exp:spec.expressions||[],lip:[],warn:[atlas.width+' × '+atlas.height+(standard?' 兼容贴图':' 贴图')]}
 }
 const gl=canvas.getContext('webgl',{alpha:true,antialias:true,stencil:true,premultipliedAlpha:true})
 if(!gl)notify({error:'无法创建 WebGL，请检查图形加速。'})
 let program=gl.createProgram()
 function shader(kind,s){const sh=gl.createShader(kind);gl.shaderSource(sh,s);gl.compileShader(sh);ensure(gl.getShaderParameter(sh,gl.COMPILE_STATUS),gl.getShaderInfoLog(sh));gl.attachShader(program,sh)}
 shader(gl.VERTEX_SHADER,'attribute vec2 a;attribute vec2 uv;uniform vec4 camera;varying vec2 st;void main(){gl_Position=vec4(a*camera.xy+camera.zw,0.,1.);st=uv;}')
-shader(gl.FRAGMENT_SHADER,'precision highp float;varying vec2 st;uniform sampler2D texture0;uniform float op;uniform float mask;uniform vec3 tint,light;void main(){vec4 c=texture2D(texture0,st);if(c.a<mask)discard;c.rgb*=tint;c.rgb+=(c.a-c.rgb)*light;gl_FragColor=c*op;}')
+shader(gl.FRAGMENT_SHADER,'precision highp float;varying vec2 st;uniform sampler2D texture0;uniform float op;uniform float mask;uniform vec3 tint,light;uniform vec2 texel;uniform float strength;void main(){vec4 c=texture2D(texture0,st);if(c.a<mask)discard;if(strength>0.0&&c.a>0.995){vec4 m=0.25*(texture2D(texture0,st+texel.xy)+texture2D(texture0,st-texel.xy)+texture2D(texture0,st+vec2(texel.x,-texel.y))+texture2D(texture0,st-vec2(texel.x,-texel.y)));if(m.a>0.995)c.rgb=clamp(c.rgb+clamp((c.rgb-m.rgb)*strength,-0.035,0.035),0.,c.a);}c.rgb*=tint;c.rgb+=(c.a-c.rgb)*light;gl_FragColor=c*op;}')
 gl.linkProgram(program);ensure(gl.getProgramParameter(program,gl.LINK_STATUS),gl.getProgramInfoLog(program));gl.useProgram(program)
 const a=gl.getAttribLocation(program,'a'),uv=gl.getAttribLocation(program,'uv'),uni=k=>gl.getUniformLocation(program,k),cam=uni('camera'),op=uni('op'),mask=uni('mask'),tint=uni('tint'),light=uni('light')
 gl.enableVertexAttribArray(a);gl.enableVertexAttribArray(uv);gl.enable(gl.BLEND)
@@ -34,7 +34,7 @@ function create(id,data){
  const textures=[],buffers=[]
  const dispose=()=>{for(let t of textures)gl.deleteTexture(t);for(let b of buffers)gl.deleteBuffer(b)}
  try{
- for(const im of imgs){
+ function upload(im){
   ensure(Math.max(im.width,im.height)<=gl.getParameter(gl.MAX_TEXTURE_SIZE),'贴图超过当前显卡支持的尺寸。')
   const t=gl.createTexture();textures.push(t);gl.bindTexture(gl.TEXTURE_2D,t)
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im)
@@ -43,6 +43,7 @@ function create(id,data){
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,pot?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);if(pot)gl.generateMipmap(gl.TEXTURE_2D)
   ensure(gl.getError()===gl.NO_ERROR,'贴图上传失败，请缩小纹理尺寸。')
  }
+ for(const im of imgs)upload(im)
  function buffer(k,v){let b=gl.createBuffer();buffers.push(b);if(v){gl.bindBuffer(k,b);gl.bufferData(k,v,gl.STATIC_DRAW)}return b}
  const mesh=D.map((_,i)=>({p:buffer(),uv:buffer(gl.ARRAY_BUFFER,D[i].uv),idx:buffer(gl.ELEMENT_ARRAY_BUFFER,D[i].indices)})),order=mesh.map((_,i)=>i)
  function part(i,isMask=false){
@@ -54,21 +55,67 @@ function create(id,data){
   gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
   gl.drawElements(gl.TRIANGLES,D[i].indices.length,gl.UNSIGNED_SHORT,0)
  }
+ const anchors=ShiroWear.bind(model),art=new Map(),quad=buffer(),st=buffer(gl.ARRAY_BUFFER,new Float32Array([0,0,1,0,0,1,1,1]))
+ const netST=anchors&&buffer(gl.ARRAY_BUFFER,anchors.netUV)
+ function wear(key,opt){
+  if(!opt?.on)return
+  if(!art.has(key)){
+   upload(ShiroWear.paint(key))
+   art.set(key,textures[textures.length-1])
+  }
+  gl.bindTexture(gl.TEXTURE_2D,art.get(key))
+  const shape=key==='sockSkin'?'sock':key
+  const xy=anchors.quad(shape,opt)
+  gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.bufferData(gl.ARRAY_BUFFER,xy,gl.DYNAMIC_DRAW);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0)
+  gl.bindBuffer(gl.ARRAY_BUFFER,shape==='sock'?netST:st);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,0,0)
+  gl.uniform3f(tint,1,1,1);gl.uniform3f(light,0,0,0);gl.uniform1f(op,1);gl.uniform1f(mask,.001)
+  gl.uniform1f(strength,0)
+  // Source-atop compositing keeps the original anti-aliased hair silhouette.
+  if(key==='shorts')gl.blendFuncSeparate(gl.DST_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE)
+  else gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,xy.length/2)
+  if(key==='shorts')gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
+  gl.uniform1f(strength,state.quality==='eco'?0:clamp(state.detail||0,0,.5))
+ }
  let depth=0
  const ph=model.height,pw=model.width
- function draw(){
-  const area=Math.max(1,canvas.clientWidth*canvas.clientHeight),ratio=Math.min(2,Math.max(1,Math.sqrt(1900000/area)))
+ const maxDim=Math.min(8192,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS))
+ const texel=uni('texel'),strength=uni('strength'),tw=imgs[0].width,th=imgs[0].height
+ const follow=createFollow(),body=Object.hasOwn(spec.parameters,'ParamReachX')
+ function draw(skipBand=false){
+  const area=Math.max(1,canvas.clientWidth*canvas.clientHeight)
+  const budget={eco:921600,qhd:3686400,uhd:8294400}[state.quality]
+  const scale=state.quality==='custom'?clamp(state.renderScale||1,.5,4):budget?Math.min(6,Math.sqrt(budget/area)):Math.min(2,Math.max(1,Math.sqrt(1900000/area)))
+  const ratio=Math.min(scale,Math.sqrt(8400000/area),maxDim/Math.max(1,canvas.clientWidth,canvas.clientHeight))
+  gl.uniform2f(texel,.85/tw,.85/th)
+  gl.uniform1f(strength,state.quality==='eco'?0:clamp(state.detail||0,0,.5))
   const W=Math.max(1,Math.round(canvas.clientWidth*ratio)),H=Math.max(1,Math.round(canvas.clientHeight*ratio))
   if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
   gl.viewport(0,0,W,H);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)
   const z=state.zoom,wide=pw/ph>.73
   let h=ph*(wide?[.5,.77,1.06][z]:[.3185,.4825,1.195][z]),w=pw*(wide?[.52,.78,1.05][z]:[.524,.662,.91][z])
+  const outfit=anchors&&state.id===id?state.wear:null
+  const hat=outfit?.hat?.on,sock=outfit?.sock?.on&&anchors.hasMouth,shorts=outfit?.shorts?.on
+  const covered=hat||sock||shorts
+  // Reserve room for the pompom throughout a side lean. Fixed framing avoids
+  // camera movement with each frame of the face tracker.
+  const margin=hat?Math.max(0,outfit.hat.size-100)*2.6+Math.abs(outfit.hat.x):0
+  if(hat&&z!==2){w=Math.max(w,812+2*margin);h=Math.max(h,760)}
+  if(sock&&z!==2){w=Math.max(w,740);h=Math.max(h,740)}
   const next=Math.max(h,w*H/W)/(state.scale||1)
   depth=depth?depth+(next-depth)*.24:next
-  let cy=-ph*.022+depth*.5;if(z===2)cy=ph*.5
-  gl.uniform4f(cam,2/depth*H/W,-2/depth,-pw/depth*H/W+(state.dx||0)*.02,2*cy/depth-(state.dy||0)*.02)
+  const top=hat?Math.max(0,87+1.65*(outfit.hat.size-100)-outfit.hat.y):sock?66:0
+  const cy=z===2?ph*.5:-ph*.022+depth*.5-top
+  const cx=pw*.5+(hat&&z!==2?28:0)
+  gl.uniform4f(cam,2/depth*H/W,-2/depth,-2*cx/depth*H/W+(state.dx||0)*.02,2*cy/depth-(state.dy||0)*.02)
   order.sort((i,j)=>D[i].order-D[j].order)
+  let frameBehindHair=outfit?.glasses?.on&&!sock,skinPending=sock
   for(const i of order){
+   if(frameBehindHair&&D[i].order>250){wear('glasses',outfit.glasses);frameBehindHair=false}
+   // Let the original ear animate through the open side.
+   if(covered&&anchors.tucked(D[i],covered,sock,shorts))continue
+   if(sock&&D[i].order>=100&&skinPending){wear('sockSkin',outfit.sock);skinPending=false}
+   if(sock&&D[i].id==='ArtMeshFace')continue
    if(D[i].opacity<.001)continue
    if(D[i].masks.length){
     gl.enable(gl.STENCIL_TEST);gl.clearStencil(0);gl.clear(gl.STENCIL_BUFFER_BIT);gl.stencilFunc(gl.ALWAYS,1,255);gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);gl.colorMask(false,false,false,false)
@@ -76,6 +123,17 @@ function create(id,data){
     gl.colorMask(true,true,true,true);gl.stencilFunc(gl.EQUAL,1,255);gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP)
    }
    part(i);if(D[i].masks.length)gl.disable(gl.STENCIL_TEST)
+  }
+  if(outfit){
+   if(frameBehindHair)wear('glasses',outfit.glasses)
+   if(sock){
+    wear('sock',outfit.sock)
+    wear('glasses',outfit.glasses)
+   }
+   if(shorts&&!skipBand)wear('shorts',outfit.shorts)
+   wear('whiskers',outfit.whiskers)
+   if(anchors.hasMouth)wear('pop',outfit.pop)
+   wear('hat',outfit.hat)
   }
  }
  const idx=Object.fromEntries(P.ids.map((id,i)=>[id,i])),val=Float32Array.from(P.defaultValues),target=Float32Array.from(val)
@@ -86,7 +144,7 @@ function create(id,data){
  
  const channels=['AngleX','AngleY','AngleZ','EyeLOpen','EyeROpen','MouthOpenY','MouthForm','EyeBallX','EyeBallY','BrowLY','BrowRY']
  const defaults=Object.fromEntries(channels.map(k=>[k,k==='MouthOpenY'?defaultMouth:param(k)]))
- const meta={id,names:exp.map(e=>e.name),params:P.ids,defaults,warn,ranges:P.ids.map((k,i)=>[P.minimumValues[i],P.maximumValues[i]])}
+ const meta={id,wearable:!!anchors,wearMouth:!!anchors?.hasMouth,names:exp.map(e=>e.name),params:P.ids,defaults,warn,ranges:P.ids.map((k,i)=>[P.minimumValues[i],P.maximumValues[i]])}
  function animate(ms,dt){
   const t=ms*.001,r=(ms-since)*.001,live=state.mode==='live'&&ms-update<1800&&Number.isFinite(state.q.MouthOpenY)
   const blink=clamp(Math.abs(t%4.26-3.04)*9-.18,0,1)
@@ -95,6 +153,11 @@ function create(id,data){
   q.BodyAngleX=q.AngleX*.22;q.BodyAngleY=q.AngleY*.2;q.BodyAngleZ=q.AngleZ*.28
   q.Breath=.5-.5*Math.cos(1.57*t);if(param('HairFront2Y'))q.HairFront2Y=.72*twitch(t%7.25-.64)
   if(state.mode==='demo'){q=showcase(r%12);if(!param('HairFront2Y'))delete q.HairFront2Y}
+  if(body){
+   const movement=state.mode==='demo'?followDemo(r%12):live?{shift:state.shift,approach:state.approach}:{}
+   q.BodyAngleX=q.AngleX*.28;q.BodyAngleY=q.AngleY*.23;q.BodyAngleZ=q.AngleZ*.31
+   Object.assign(q,follow(q,dt,{...state.follow,...movement}))
+  }
   const voice=Number.isFinite(state.voice)&&ms-update<1500
   if(voice)q.MouthOpenY=state.voiceOnly||!live?state.voice:Math.max(state.voice,q.MouthOpenY)
   target.set(P.defaultValues)
@@ -114,7 +177,7 @@ function create(id,data){
    const t=(ms-pitchPreview.start)*.001
    let blend=(a,b)=>.5-.5*Math.cos(Math.PI*clamp((t-a)/(b-a),0,1))
    let v=pitchPreview.range[1]*(blend(0,.85)-blend(1.65,2.5))+pitchPreview.range[0]*(blend(2.5,3.35)-blend(4.15,5))
-   for(const [k,x] of Object.entries({AngleX:0,AngleY:v,AngleZ:0,BodyAngleX:0,BodyAngleY:v*.2,BodyAngleZ:0})){
+   for(const [k,x] of Object.entries({AngleX:0,AngleY:v,AngleZ:0,BodyAngleX:0,BodyAngleY:v*.23,BodyAngleZ:0,ChinLift:Math.max(0,v/20)**1.35*(state.follow?.lift??1),ReachX:0,ReachZ:0,FringeLift:.72*v/20*(state.follow?.fringe??1)})){
     let i=idx[bind(k)]
     if(Number.isInteger(i))target[i]=k==='AngleY'&&P.maximumValues[i]<=2?x/14*P.maximumValues[i]:x
    }
@@ -130,7 +193,7 @@ function create(id,data){
   model.update();draw()
   if(embedded&&ms-lastMeter>65){
    lastMeter=ms
-   notify({meter:true,mouth:mouth==null?null:(P.values[mouth]-P.minimumValues[mouth])/(P.maximumValues[mouth]-P.minimumValues[mouth]||1),angles:['AngleX','AngleY','AngleZ'].map(k=>P.values[idx[bind(k)]]||0),eye:[P.values[idx[bind('EyeLOpen')]],P.values[idx[bind('EyeROpen')]]]})
+   notify({meter:true,reach:body?P.values[idx.ParamReachX]:null,approach:P.values[idx.ParamReachZ]??0,resolution:canvas.width+' × '+canvas.height,mouth:mouth==null?null:(P.values[mouth]-P.minimumValues[mouth])/(P.maximumValues[mouth]-P.minimumValues[mouth]||1),angles:['AngleX','AngleY','AngleZ'].map(k=>P.values[idx[bind(k)]]||0),eye:[P.values[idx[bind('EyeLOpen')]],P.values[idx[bind('EyeROpen')]]]})
   }
  }
  return {dispose,animate,draw,meta}
@@ -142,9 +205,18 @@ async function switchRig(id){
  requested=id;const key=++revision
  if(rig?.meta.id===id){notify({ready:rig.meta});return}
  try{
-  let data=await getData(id)
-  if(key!==revision)return
-  let next=create(id,data)
+  let next
+  const standard=id===builtin&&gl.getParameter(gl.MAX_TEXTURE_SIZE)<8192
+  try{
+   const data=await getData(id,standard)
+   if(key!==revision)return
+   next=create(id,data)
+  }catch(err){
+   if(standard||id!==builtin||gl.isContextLost())throw err
+   const data=await getData(id,true)
+   if(key!==revision)return
+   next=create(id,data)
+  }
   rig?.dispose();rig=next;notify({ready:rig.meta})
  }catch(e){if(key===revision)notify({error:e.message,id,previous:rig?.meta.id})}
 }
@@ -163,9 +235,21 @@ feed.onmessage=e=>{
  if(running)switchRig(state.id||builtin)
 }
 feed.onerror=()=>{if(!embedded){canvas.style.visibility='hidden';document.documentElement.style.setProperty('background','transparent','important');state.bg=''}state.mode='idle';state.fx=0}
-window.testAlpha=()=>{
+window.testAlpha=(checkBand=false)=>{
  rig.draw();let w=canvas.width,h=canvas.height,p=new Uint8Array(4*w*h)
  gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,p)
+ if(checkBand){
+  ensure(state.wear?.shorts?.on,'未收到头巾开关')
+  const bare=new Uint8Array(p.length)
+  rig.draw(true);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,bare)
+  let painted=0
+  for(let i=0;i<p.length;i+=4){
+   if(p[i+3]!==bare[i+3])throw Error('头巾改变了角色轮廓')
+   if(Math.abs(p[i]-bare[i])>6)painted++
+  }
+  ensure(painted>500,'头巾未显示')
+  rig.draw()
+ }
  let coverage=[0,0,0];for(let j=3;j<p.length;j+=4)coverage[p[j]===0?0:p[j]===255?2:1]++
  return {coverage,corners:[p[3],p[4*w-1],p[(h-1)*w*4+3],p[p.length-1]],err:gl.getError()}
 }
@@ -178,3 +262,4 @@ function loop(ms){if(!embedded||!document.hidden)frame(ms);requestAnimationFrame
 if(embedded)setInterval(()=>{if(document.hidden)frame(performance.now())},33)
 let running=false
 setTimeout(()=>{running=true;switchRig(state.id||builtin);requestAnimationFrame(loop)},270)
+if(embedded&&location.port==='17847')window.redrawDemo=()=>rig?.draw()

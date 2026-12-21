@@ -2,7 +2,7 @@
 <PropertyGroup>
 <PortableBundle>true</PortableBundle>
 <BundleWebRuntime Condition="'$(BundleWebRuntime)'==''">false</BundleWebRuntime>
-<Version>0.1.0-beta.1</Version>
+<Version>0.1.1</Version>
 <FixedRoot Condition="'$(FixedRoot)'==''">../fixed</FixedRoot>
 <TargetFramework>net10.0-windows</TargetFramework><RuntimeIdentifier>win-x64</RuntimeIdentifier>
 <OutputType>WinExe</OutputType><UseWindowsForms>true</UseWindowsForms>
@@ -35,6 +35,8 @@
 <ItemGroup>
   <PackageReference Include="Jint" Version="4.18.2" />
   <Compile Include="../Shared/*.cs" Link="Extensions/%(Filename)%(Extension)" />
+  <EmbeddedResource Include="../Shared/standard.shiro" LogicalName="ui/standard.shiro" />
+  <EmbeddedResource Include="../Shared/follow.js" LogicalName="ui/follow.js" />
   <EmbeddedResource Include="../Shared/extensions.js" LogicalName="ui/extensions.js" />
 </ItemGroup>
 </Project>
