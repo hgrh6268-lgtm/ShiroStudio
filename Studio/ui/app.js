@@ -1,0 +1,668 @@
+import neutralMesh from './neutral.js'
+import {FaceLandmarker as F} from './vision/vision_bundle.mjs'
+const $=id=>document.getElementById(id),video=document.querySelector('video'),host=window.chrome.webview,frame=document.querySelector('iframe')
+const clamp=(v,lo=0,hi=1)=>Math.max(lo,Math.min(v,hi))
+function read(k){try{return JSON.parse(localStorage.getItem('studio.'+k))||{}}catch{return {}}}
+function save(k,data){try{localStorage.setItem('studio.'+k,JSON.stringify(data))}catch{}}
+let pref={id:'shiro',bg:'#303b53',wire:true,...read('prefs')}
+if(!/^[0-9a-f]{32}$/.test(pref.id))pref.id='shiro'
+let meta,settings,tracker,stream=null,stopped=0,busy=false,lastVideo=-1,neutral=null,calibration=[],lastFace=0,points=null,signal=null
+const state={mode:'idle',fx:0,zoom:1,id:pref.id,q:{},test:false,bg:''}
+const ext=window.ShiroExtensions
+const send=()=>{
+ const values=ext?.frame(state.mode==='live'?state.q:null)
+ host.postMessage(JSON.stringify(values&&values!==state.q?{...state,q:values}:state))
+}
+function status(t){$('status').classList.toggle("warn",/失败|未获|不可用|断开|无法读取/.test(t));if($('status').textContent!==t)$('status').textContent=t}
+let timer
+function toast(text){clearTimeout(timer);$('toast').textContent=text;$('toast').hidden=false;timer=setTimeout(()=>$('toast').hidden=true,4400)}
+// Forward only a user-dropped package, never a path string supplied by page content.
+const dropScopes=new WeakSet()
+function dropArea(scope){
+ if(dropScopes.has(scope.document))return
+ dropScopes.add(scope.document)
+ const reset=()=>document.body.classList.remove('model-drop')
+ scope.addEventListener('dragover',e=>{
+  if(!e.dataTransfer.types.includes('Files'))return
+  e.preventDefault();e.dataTransfer.dropEffect='copy';document.body.classList.add('model-drop')
+ })
+ scope.addEventListener('dragleave',reset)
+ scope.addEventListener('drop',e=>{
+  e.preventDefault();reset()
+  const files=e.dataTransfer.files
+  if(files.length!==1||!files[0].name.toLowerCase().endsWith('.shiro'))return toast('请拖入一个 .shiro 角色包')
+  try{host.postMessageWithAdditionalObjects('drop-model',[files[0]])}
+  catch{toast('请点击「导入模型」选择角色包')}
+ })
+}
+dropArea(window)
+frame.addEventListener('load',()=>dropArea(frame.contentWindow))
+if(frame.contentDocument?.readyState==='complete')dropArea(frame.contentWindow)
+function choose(id,n){[...$(id).children].forEach((e,i)=>{e.classList.toggle('on',n===i);e.setAttribute('aria-pressed',String(n===i))})}
+function group(id,n,cb){[...$(id).children].forEach((e,i)=>e.onclick=()=>{choose(id,i);cb(i)});choose(id,n)}
+group('tabs',0,n=>{[...$('pages').children].forEach((el,i)=>el.hidden=n!==i);$('pages').scrollTop=0})
+$('goBg').onclick=()=>$('tabs').children[5].click()
+$('copy').onclick=$('copy2').onclick=()=>host.postMessage('copy')
+$('obs').onclick=$('openObs').onclick=()=>$('guide').showModal()
+$('close').onclick=()=>$('guide').close()
+const defaults={mirror:true,gain:4.5,threshold:.006,X:1.05,Y:1.08,Z:1,revX:false,revY:false,revZ:true,blink:1,smooth:1,dx:0,dy:0,scale:1,map:{}}
+const inputs=[]
+function update(persist=true){
+ Object.assign(state,{scale:settings.scale,dx:settings.dx,dy:settings.dy,smooth:settings.smooth,map:settings.map,zoom:settings.zoom})
+ if(persist)save(state.id,settings)
+ send()
+}
+function slider(parent,key,name,min,max,step,format=v=>v.toFixed(2)+'×'){
+ let row=document.createElement('div'),axis=parent==='axes'
+ row.className='slider'+(axis?' axis':'')
+ row.innerHTML='<span></span><input type="range"><output></output>'+(axis?'<label><input type="checkbox">反转</label>':'')
+ let input=row.children[1],out=row.children[2]
+ row.firstChild.textContent=name
+ Object.assign(input,{min,max,step,id:'ctl'+key})
+ input.setAttribute('aria-label',name)
+ input.oninput=()=>{settings[key]=input.valueAsNumber;out.textContent=format(settings[key]);update()}
+ let ck=row.querySelector('[type=checkbox]')
+ if(ck){ck.id='rev'+key;ck.setAttribute('aria-label',name+'反转');ck.onchange=()=>{settings[ck.id]=ck.checked;update()}}
+ inputs.push(()=>{input.value=settings[key];out.textContent=format(settings[key]);if(ck)ck.checked=settings[ck.id]})
+ $(parent).append(row)
+}
+slider('lips','gain','张嘴灵敏度',.5,10,.1,v=>v.toFixed(1)+'×')
+slider('lips','threshold','起动阈值',0,.1,.001,v=>(v*100).toFixed(1)+'%')
+for(const [axis,text] of [['Z','侧倾 Z'],['X','左右转脸 X'],['Y','抬头低头 Y']])slider('axes',axis,text,0,2.5,.01)
+slider('extra','blink','眨眼灵敏度',.3,2.4,.05)
+slider('extra','smooth','平滑强度',.3,3,.1)
+slider('crop','scale','缩放',.4,3,.01)
+for(let [k,t] of [['dx','水平位置'],['dy','垂直位置']])slider('crop',k,t,-80,80,1,v=>v+'%')
+function restore(){inputs.forEach(f=>f());$('mirror').checked=settings.mirror;choose('zoom',settings.zoom)}
+$('mirror').onchange=()=>{settings.mirror=$('mirror').checked;update()}
+group('zoom',1,i=>{settings.zoom=i;update()})
+$('center').onclick=()=>{Object.assign(settings,{dx:0,dy:0,scale:1});restore();update()}
+$('reset').onclick=()=>{let {dx,dy,scale,map}=settings;Object.assign(settings,defaults,{dx,dy,scale,map});restore();update();toast('已恢复跟踪默认值')}
+let pitchTimer,testingPitch=false
+function pitchRange(){
+ const key=settings.map.AngleY||meta?.defaults.AngleY
+ const r=meta?.ranges[meta.params.indexOf(key)]
+ if(!r||r[1]<=2)return [-14,14]
+ return [Math.max(-20,r[0]),Math.min(20,r[1])]
+}
+function pitchTest(on){
+ clearTimeout(pitchTimer)
+ const draw=frame.contentWindow
+ if(on&&(!meta||!draw.runPitch||!(settings.map.AngleY||meta.defaults.AngleY))){toast('还没有匹配到抬头参数，请查看「模型 → 参数映射」。');return}
+ testingPitch=on
+ draw.runPitch?.(on?pitchRange():null)
+ $('pitchTest').textContent=on?'结束测试':'测试抬头 / 低头'
+ $('pitchTest').classList.toggle('on',on)
+ if(on)pitchTimer=setTimeout(()=>pitchTest(false),5100)
+}
+$('pitchTest').onclick=()=>pitchTest(!testingPitch)
+let mouthTimer
+function test(on){
+ clearTimeout(mouthTimer);state.test=on
+ $('mouthTest').textContent=on?'结束测试':'测试开口';$('mouthTest').classList.toggle('on',on)
+ if(on)mouthTimer=setTimeout(()=>{test(false);send()},1800)
+}
+$('mouthTest').onclick=()=>{
+ if(!state.test&&meta&&!settings.map.MouthOpenY&&!meta.defaults.MouthOpenY){toast('未匹配开口参数。若模型自带口型，可到「模型 → 参数映射」指定。');return}
+ test(!state.test);send()
+}
+const names={MouthOpenY:'张嘴',MouthForm:'嘴角',AngleZ:'侧倾 Z',AngleX:'转脸 X',AngleY:'抬头 Y',EyeLOpen:'左眼开合',EyeROpen:'右眼开合',EyeBallX:'眼球 X',EyeBallY:'眼球 Y',BrowLY:'左眉',BrowRY:'右眉'}
+function mapping(){
+ $('mapping').replaceChildren()
+ for(let [k,label] of Object.entries(names)){
+  let row=document.createElement('label'),select=document.createElement('select')
+  select.add(new Option('自动 · '+(meta.defaults[k]||'未匹配'),''));for(let id of meta.params)select.add(new Option(id,id))
+  select.value=settings.map[k]||''
+  select.onchange=()=>{if(select.value)settings.map[k]=select.value;else delete settings.map[k];update();modelInfo()}
+  row.append(label,select);$('mapping').append(row)
+ }
+}
+$('auto').onclick=()=>{settings.map={};if(meta)mapping();update();modelInfo()}
+$('natural').onclick=()=>{state.fx=0;choose('express',0);send()}
+function selectModel(id){
+ if(meta?.id===id&&state.id===id)return
+ ext?.reset();state.revision=(state.revision||0)+1;state.id=id;state.fx=0;test(false);pitchTest(false);meta=null;$('toast').hidden=true
+ settings={...defaults,map:{},zoom:id==='shiro'?1:2,...read(id)}
+ $('models').value=id;$('express').replaceChildren();$('mapping').replaceChildren();$('modelInfo').textContent=''
+ $('loading').hidden=false;$('loading').textContent='正在加载角色…';restore();update(false)
+}
+$('models').onchange=()=>selectModel($('models').value)
+function modelInfo(){
+ const info=meta;if(!info)return
+ const m=settings.map.MouthOpenY||info.defaults.MouthOpenY
+ $('modelInfo').textContent=info.params.length+' 个参数　·　'+info.names.length+' 个表情　·　'+(m?'口型 '+m:'未匹配开口参数')+(info.warn.length?'　'+info.warn.join('，'):'')
+}
+function ready(info){
+ meta=info;pref.id=info.id;save('prefs',pref);$('loading').hidden=true
+ $('express').replaceChildren()
+ const zh={smile:'微笑',sad:'难过',angry:'生气',surprised:'惊讶',shy:'害羞',sleepy:'困倦',gloom:'低落',gloomy:'低落'}
+ for(let n of ['自然',...info.names]){let btn=document.createElement('button');btn.textContent=zh[String(n).toLowerCase()]||n;$('express').append(btn)}
+ group('express',state.fx,i=>{state.fx=i;send()})
+ modelInfo()
+ mapping()
+ if(!settings.map.MouthOpenY&&!info.defaults.MouthOpenY)toast('未匹配开口参数。若模型自带口型，可在「模型」中手动指定。')
+}
+const swatches=[['#303b53','夜蓝'],['#e4e9ef','雾灰'],['#ffffff','白色'],['#17191e','墨黑'],['#f5dcd9','淡粉'],['#bddbdc','水蓝'],['#21db71','绿幕'],['','透明']]
+for(let [color,title] of swatches){
+ let b=document.createElement('button');b.title=title;b.setAttribute('aria-label',title)
+ if(color)b.style.background=color;else b.className='check'
+ b.onclick=()=>background(color);$('swatches').append(b)
+}
+function background(b){
+ let rgb=/^#[0-9a-f]{6}$/i.test(b),img=/^[0-9a-f]{32}$/.test(b)
+ if(!rgb&&!img)b=''
+ pref.bg=b;save('prefs',pref)
+ $('stage').className=b?'':'check';$('stage').style.background=rgb?b:img?'url("/asset/'+b+'/image.png") center / cover no-repeat':''
+ $('decor').hidden=b!=='#303b53'
+ const light=rgb&&[1,3,5].reduce((s,k,i)=>s+[.299,.587,.114][i]*parseInt(b.slice(k,k+2),16),0)>163
+ document.querySelector('.brand').style.color=light||!b?'#303b53':'white'
+ document.querySelector('.brand').style.textShadow=img?'0 1px 5px #10152399':'none'
+ choose('swatches',swatches.findIndex(pair=>pair[0]===b))
+ if(rgb)$('picker').value=b
+ $('images').value=img?b:'';$('hex').textContent=rgb?b.toUpperCase():img?'图片背景':'透明'
+ if(!b)$('sync').checked=false
+ $('sync').disabled=!b
+ state.bg=$('sync').checked?b:''
+ $('output').textContent=state.bg?'OBS 带背景输出':'OBS 透明输出'
+ $('bgNote').textContent=state.bg?'当前背景将出现在直播画面。取消勾选即可恢复透明。':'OBS 只显示角色。棋盘格代表透明区域，背景同步每次启动默认关闭。'
+ send()
+}
+$('sync').checked=false
+$('sync').onchange=()=>background(pref.bg)
+$('picker').oninput=()=>background($('picker').value)
+$('images').onchange=()=>background($('images').value)
+for(let [id,action] of [['import','model'],['image','image'],['folder','folder']])$(id).onclick=()=>host.postMessage(action)
+host.addEventListener('message',({data})=>{
+ if(data==='copied'){for(let id of ['copy','copy2']){$(id).textContent='已复制';setTimeout(()=>$(id).textContent='复制地址',1300)}}
+ if(data.startsWith('viewers:')){let n=Number(data.split(':')[1]);$('obs').textContent=n?'输出已连接':'OBS 等待连接';$('obs').classList.toggle('ok',n>0)}
+ if(data.startsWith('library:')){
+  let {list,select,error}=JSON.parse(data.slice(8))
+  if(error)toast(error)
+  if(!list)return
+  $('models').replaceChildren(new Option('小扒菜　·　内置模型','shiro'))
+  $('images').replaceChildren(new Option('选择已导入的背景图',''))
+  for(let item of list)$(item.kind==='model'?'models':'images').add(new Option(item.label,item.id))
+  let target=list.find(i=>i.id===select)
+  if(target?.kind==='model')selectModel(target.id)
+  else if(state.id!=='shiro'&&!list.some(i=>i.id===state.id))selectModel('shiro')
+  $('models').value=state.id
+  if(target?.kind==='bg')background(target.id)
+  else if(/^[0-9a-f]{32}$/.test(pref.bg)&&!list.some(i=>i.id===pref.bg))background('#303b53')
+  else $('images').value=list.some(i=>i.id===pref.bg)?pref.bg:''
+ }
+})
+addEventListener('message',e=>{
+ if(e.origin!==location.origin||e.source!==frame.contentWindow)return
+ let d=e.data
+ if(d.ready&&d.ready.id===state.id)ready(d.ready)
+ if(d.error&&(!d.id||d.id===state.id)){
+  toast(d.error)
+  if(state.id!=='shiro')selectModel(d.previous||'shiro')
+  else $('loading').textContent=d.error
+ }
+ if(d.meter)meter(d)
+})
+setTimeout(()=>{if(!$('loading').hidden)$('loading').textContent='请重启助手并检查图形加速'},18000)
+function demo(enabled){
+ state.q={};state.mode=enabled?'demo':'idle'
+ $('demo').textContent=enabled?'Ⅱ　停止':'▷　演示';$('demo').classList.toggle('on',enabled);send()
+ status(enabled?'正在演示预设动作，摄像头未开启。':audio?'口型正跟随麦克风。开启面捕可同时跟踪头部和眼睛。':'开启面捕后正视镜头，自然闭嘴，保持一秒完成校准。')
+}
+$('demo').onclick=()=>{if(!stream)demo(state.mode!=='demo')}
+
+const bars=['识别张嘴','模型开口','转脸 X','抬头 Y','侧倾 Z'].map((label,i)=>{
+ let el=document.createElement('div');el.className='bar'
+ el.innerHTML='<span>'+label+'</span><div class="track'+(i>1?' mid':'')+'"><i></i></div><strong>—</strong>'
+ $('bars').append(el)
+ return v=>{
+  const fill=el.querySelector('i'),out=el.lastChild
+  let x=Number.isFinite(v)?v:0
+  out.textContent=v==null?'—':i<2?Math.round(x*100)+'%':Math.round(x)+'°'
+  if(i===0)out.textContent=v==null?'—':(v*100).toFixed(v<.1?1:0)+'%'
+  let f=i<2?clamp(x)*100:clamp(x/(i===2?23:i===3?Math.max(1,Math.abs(pitchRange()[x<0?0:1])):14),-1,1)*50
+  fill.style.left=(i<2?0:50+Math.min(f,0))+'%';fill.style.width=Math.abs(f)+'%'
+ }
+})
+$('bars').firstChild.title='相对自然闭嘴时的动作幅度。低于起动阈值时保持闭嘴。'
+function meter(d){
+ let live=points&&neutral&&state.mode==='live',demo=state.mode==='demo'
+ let angles=testingPitch?d.angles:live?['AngleX','AngleY','AngleZ'].map(k=>state.q[k]):demo?d.angles:[null,null,null]
+ ;[live?signal:null,d.mouth,...angles].forEach((x,i)=>bars[i](x))
+ let [x,y,z]=angles,a=[]
+ if(testingPitch)a.push(y>2?'测试 · 抬头':y< -2?'测试 · 低头':'测试 · 回正')
+ else if(state.test)a.push('测试开口')
+ else if(live||demo||audio){
+  if((audio?d.mouth:live?state.q.MouthOpenY:d.mouth)>.045)a.push('张嘴')
+  if(Math.abs(y)>3)a.push(y>0?'抬头':'低头')
+  if(Math.abs(z)>3)a.push(z<0?'左倾':'右倾')
+  if(Math.abs(x)>5)a.push('转脸')
+  if(live?state.q.EyeLOpen<.25&&state.q.EyeROpen<.25:demo&&d.eye.every(e=>e<.25))a.push('闭眼')
+ }
+ let text=a.join(' · ')||(live?'正视 · 闭嘴':demo?'动作演示':audio?'麦克风 · 闭嘴':state.mode==='live'?(points?'校准中':'寻找人脸'):'等待面捕')
+ $('motion').textContent=a.length>2?a.join(' '):text;$('motion').title=text
+}
+const pen=$('wire').getContext('2d')
+let lastMesh=0
+function drawMesh(force=false){
+ const now=performance.now()
+ if(!force&&(now-lastMesh<48||!pref.wire))return
+ lastMesh=now
+ $('tag').textContent=!pref.wire?'网格已隐藏':points?(neutral?'实时跟踪':'校准中'):state.mode==='live'?'寻找人脸':'待机示意'
+ $('meshToggle').textContent=pref.wire?'网格开':'网格关'
+ $('meshToggle').setAttribute('aria-pressed',String(pref.wire))
+ pen.clearRect(0,0,360,290)
+ if(!pref.wire||(!points&&state.mode==='live'))return
+ let data=points||neutralMesh
+ let xs=data.map(p=>p.x*(points?video.videoWidth/video.videoHeight:1)),ys=data.map(p=>p.y)
+ const minX=Math.min(...xs),minY=Math.min(...ys),w=Math.max(...xs)-minX,h=Math.max(...ys)-minY
+ let s=Math.min(310/w,251/h)
+ const X=xs.map(x=>180+(x-minX-w/2)*s*(points&&settings.mirror?-1:1)),Y=ys.map(y=>141+(y-minY-h/2)*s)
+ function lines(edges,color,width){
+  pen.strokeStyle=color;pen.lineWidth=width;pen.beginPath()
+  for(const {start:a,end:b} of edges){pen.moveTo(X[a],Y[a]);pen.lineTo(X[b],Y[b])}
+  pen.stroke()
+ }
+ lines(F.FACE_LANDMARKS_TESSELATION,points?'#89c8ef60':'#8ab5d44a',.88)
+ lines(F.FACE_LANDMARKS_CONTOURS,points?'#b4e7fe':'#9fc4de',1.7)
+ if(points)lines(F.FACE_LANDMARKS_LIPS,signal>settings.threshold?'#ffaaa3':'#dff7ff',2.4)
+}
+$('meshToggle').onclick=()=>{pref.wire=!pref.wire;save('prefs',pref);drawMesh(true)}
+function clearMesh(){points=null;signal=null;drawMesh(true)}
+
+// Device IDs stay in this WebView's local profile, never in the OBS state.
+const picks=read('inputs')
+const inputSelectors=[['device','videoinput','摄像头'],['audioDevices','audioinput','麦克风']]
+const cameraType=name=>/virtual|obs |oculus|meta quest|虚拟|snap camera/i.test(name)?'虚拟':/infrared|\bIR\b|红外/i.test(name)?'红外':''
+let refreshNo=0
+function describeInput(id){
+ const sel=$(id)
+ sel.title=sel.selectedOptions[0]?.text||''
+ const t=id==='device'?stream?.getVideoTracks()[0]:audio?.stream?.getAudioTracks()[0]
+ if(t?.label)sel.title='使用中 · '+t.label
+ sel.closest('label').classList.toggle('inuse',!!t)
+}
+function populate(id,kind,title,all){
+ const sel=$(id),isVideo=id==='device'
+ const entries=all.filter(d=>d.kind===kind&&d.deviceId&&!['default','communications'].includes(d.deviceId))
+ const actual=(isVideo?stream?.getVideoTracks()[0]:audio?.stream?.getAudioTracks()[0])
+ const defaultName=all.find(d=>d.kind===kind&&d.deviceId==='default')?.label
+ const active=actual?.label
+ const def=active||defaultName?.replace(/^(Default|默认)\s*[-–]\s*/i,'')
+ sel.replaceChildren(new Option(def?'默认 · '+def:'系统默认',''))
+ const saved=picks[id]
+ let selected=saved?.id||''
+ if(isVideo&&!saved&&entries.length&&!actual){
+  const hd=entries.find(d=>/HD Webcam/i.test(d.label)&&!cameraType(d.label))
+  if(hd){picks[id]={id:hd.deviceId,name:hd.label};selected=hd.deviceId}
+ }
+ if(selected&&!entries.some(d=>d.deviceId===selected)){
+  const same=entries.filter(d=>saved?.name&&saved.name===d.label)
+  if(same.length===1){selected=same[0].deviceId;saved.id=selected;save('inputs',picks)}
+  else sel.add(new Option((entries.length?'未连接 · ':'上次 · ')+(saved?.name||title),selected))
+ }
+ entries.forEach((d,i)=>{
+  const tag=isVideo?cameraType(d.label):''
+  sel.add(new Option((tag?'['+tag+'] ':'')+(d.label||title+' '+(i+1)),d.deviceId))
+ })
+ if(!entries.length||!entries.some(d=>d.label))sel.add(new Option('授权显示'+title+'列表…','@permission'))
+ sel.value=selected
+ sel.dataset.count=String(entries.length)
+ describeInput(id)
+}
+async function devices(report=false){
+ const generation=++refreshNo
+ try{
+  const all=await navigator.mediaDevices.enumerateDevices()
+  if(generation!==refreshNo)return
+  for(const row of inputSelectors)populate(...row,all)
+  if(report===true)toast('设备列表已刷新。首次使用可在下拉框中选择「授权显示」。')
+ }catch{if(report===true)toast('获取设备列表失败，请检查系统权限。')}
+}
+$('refreshInputs').onclick=()=>devices(true)
+navigator.mediaDevices?.addEventListener('devicechange',()=>devices())
+host.addEventListener('message',({data})=>{
+ if(typeof data==='string'&&data.startsWith('devices:')){
+  devices()
+  toast(data.slice(8))
+ }
+})
+for(const [id,kind,label] of inputSelectors){
+ const el=$(id)
+ el.onchange=async()=>{
+  if(el.value==='@permission'){
+   el.value=picks[id]?.id||''
+   host.postMessage('permission:'+kind)
+   return
+  }
+  const name=el.selectedOptions[0]?.text.replace(/^\[(虚拟|红外)\] /,'')||''
+  picks[id]={id:el.value,name:el.value?name:''}
+  save('inputs',picks)
+  describeInput(id)
+  if(id==='device'){
+   if(stream){end();await startCamera()}
+   else status(cameraType(name)==='虚拟'?'已选择虚拟摄像头，请先启动对应的视频输出。':cameraType(name)==='红外'?'红外镜头可能无法面捕，建议选择普通彩色摄像头。':'摄像头已选择，点「开启面捕」开始。')
+  }else if(audio){stopMic();await toggleMic()}
+  else micStatus('已选择麦克风，点「开启麦克风」开始。')
+ }
+}
+$('inputHelp').onclick=()=>$('inputGuide').showModal()
+$('closeInputHelp').onclick=()=>$('inputGuide').close()
+for(const k of ['camera','microphone'])$('privacy-'+k).onclick=()=>host.postMessage('privacy:'+k)
+function inputFailure(err,cam){
+ const label=cam?'摄像头':'麦克风'
+ const sel=$(cam?'device':'audioDevices')
+ const name=sel.selectedOptions[0]?.text||label
+ const type=cam?cameraType(name):''
+ let msg
+ switch(err?.name){
+  case 'NotAllowedError':case 'SecurityError':msg=label+'权限未获允许，请在「设备帮助」中检查隐私设置。';break
+  case 'NotFoundError':case 'OverconstrainedError':msg='所选'+label+'不可用，请刷新列表后重新选择。';break
+  case 'NotReadableError':case 'AbortError':
+   msg=type==='虚拟'?'虚拟摄像头无画面，请启动其输出或改选实体镜头。':
+       type==='红外'?'红外镜头无法读取，请改选普通彩色摄像头。':
+       label+'读取失败，可能是设备占用或驱动异常，请换设备重试。'
+   break
+  default:msg=label+'启动失败，请检查设备和权限。'
+ }
+ $('inputDetail').textContent=name+' · '+(err?.name||'Error')+(err?.message?' · '+err.message:'')
+ return msg
+}
+
+async function load(){
+ if(tracker)return tracker
+ const {FaceLandmarker,FilesetResolver}=await import('./vision/vision_bundle.mjs')
+ const files=await FilesetResolver.forVisionTasks(location.origin+'/vision')
+ tracker=await FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:location.origin+'/vision/face_landmarker.task',delegate:'CPU'},runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true,outputFacialTransformationMatrixes:true})
+ return tracker
+}
+function reset(){clearMesh();neutral=null;calibration=[];lastFace=performance.now();state.q={};send();status('正视镜头，保持双眼睁开、嘴巴自然闭合，等待校准。')}
+$('cal').onclick=reset
+function end(message){
+ stopped++;let s=stream;stream=null;s?.getTracks().forEach(t=>t.stop());video.srcObject=null
+ busy=false;$('camera').disabled=false;$('camera').classList.remove('on');$('camera').querySelector('span').textContent='开启面捕'
+ $('cal').disabled=true;$('device').disabled=false;$('demo').disabled=false
+ state.mode='idle';state.q={};clearMesh();send();describeInput('device');status(message||(audio?'已停止面捕。口型仍跟随麦克风。':'已停止面捕。角色正在待机。'))
+}
+function cameraError(e,stage){
+ if(stage==='tracker'||stage==='play'){
+  $('inputDetail').textContent=(stage==='tracker'?'面捕引擎':'视频预览')+' · '+e.name+' · '+e.message
+  end(stage==='tracker'?'本地面捕引擎启动或跟踪失败，详情见设备帮助。':'已连接摄像头，但无法播放画面，请更换设备。')
+ }else end(inputFailure(e,true))
+ devices()
+}
+$('camera').onclick=()=>stream?end():startCamera()
+async function startCamera(){
+ if(busy||stream)return
+ demo(false)
+ const session=++stopped,id=$('device').value
+ let stage='capture'
+ busy=true;$('camera').disabled=true;$('device').disabled=true;$('demo').disabled=true
+ try{
+  status('正在连接摄像头，首次使用请允许访问。')
+  const exact=id?{deviceId:{exact:id}}:{}
+  const capture=constraints=>navigator.mediaDevices.getUserMedia({audio:false,video:constraints})
+  let media
+  try{media=await capture({...exact,width:{ideal:640},height:{ideal:480},frameRate:{ideal:30}})}
+  catch(error){
+   if(!['NotReadableError','AbortError','OverconstrainedError'].includes(error.name))throw error
+   status('正在用同一摄像头的默认规格重试…')
+   await new Promise(resolve=>setTimeout(resolve,350))
+   if(session!==stopped)return
+   media=await capture(id?exact:true)
+  }
+  if(session!==stopped){media.getTracks().forEach(t=>t.stop());return}
+  stream=media
+  const track=stream.getVideoTracks()[0]
+  track.onended=()=>{if(session===stopped){end('摄像头已断开，请刷新后重选。');devices()}}
+  $('camera').querySelector('span').textContent='停止面捕'
+  $('camera').classList.add('on');$('camera').disabled=false
+  stage='play'
+  video.srcObject=stream;await video.play()
+  if(session!==stopped)return
+  devices()
+  status('正在加载本地人脸识别模型…')
+  stage='tracker';await load()
+  if(session!==stopped)return
+  state.mode='live';busy=false;$('device').disabled=false;$('cal').disabled=false;lastVideo=-1;reset();processFrame(session)
+ }catch(e){if(session===stopped)cameraError(e,stage)}
+}
+function processFrame(session){
+ if(session!==stopped)return
+ try{
+ let now=performance.now()
+ if(video.readyState>=2&&lastVideo!==video.currentTime){
+  lastVideo=video.currentTime
+  const data=tracker.detectForVideo(video,now)
+  if(data.faceBlendshapes.length&&data.facialTransformationMatrixes.length)trackPose(data,now)
+ }
+ if(now-lastFace>450){
+  if(points)clearMesh();if(!neutral)calibration=[]
+  status('未检测到人脸。请正对镜头并检查光线，角色暂时待机。')
+  if(Object.keys(state.q).length){state.q={};send()}
+ }
+ setTimeout(()=>processFrame(session),Math.max(6,34-(performance.now()-now)))
+ }catch(e){if(session===stopped)cameraError(e,'tracker')}
+}
+
+const limit=(v,a=-1,b=1)=>Math.max(a,Math.min(b,v))
+function trackPose(data,now){
+ const s=Object.fromEntries(data.faceBlendshapes[0].categories.map(x=>[x.categoryName,x.score]))
+ let m=data.facialTransformationMatrixes[0].data,rad=180/Math.PI
+ const p=data.faceLandmarks[0];if(!p)return
+ const dist=(a,b)=>Math.hypot((p[a].x-p[b].x)*video.videoWidth,(p[a].y-p[b].y)*video.videoHeight)
+ let raw={gap:dist(13,14)/Math.max(1,dist(61,291)),x:Math.atan2(m[8],m[10])*rad,y:Math.asin(limit(m[9]))*rad,z:Math.atan2(m[1],m[0])*rad,
+ l:s.eyeBlinkLeft,r:s.eyeBlinkRight,jaw:s.jawOpen,smile:(s.mouthSmileLeft+s.mouthSmileRight-s.mouthFrownLeft-s.mouthFrownRight)/2,
+ bx:(s.eyeLookInLeft+s.eyeLookOutRight-s.eyeLookOutLeft-s.eyeLookInRight)/2,by:(s.eyeLookUpRight+s.eyeLookUpLeft-s.eyeLookDownRight-s.eyeLookDownLeft)/2,
+ bl:s.browOuterUpLeft+.5*s.browInnerUp-s.browDownLeft,br:s.browOuterUpRight+.5*s.browInnerUp-s.browDownRight}
+ if(!Object.values(raw).every(Number.isFinite))return
+ lastFace=now;points=p
+ if(!neutral){
+  drawMesh();if(raw.l>.48||raw.r>.48||raw.jaw>.3||raw.gap>.2){status('校准时请睁眼，放松嘴巴，保持自然闭合。');return}
+  calibration.push(raw)
+  if(calibration.length<18){status('正在校准　'+Math.round(100*calibration.length/18)+'%　请保持自然表情');return}
+  neutral=Object.fromEntries(Object.keys(raw).map(k=>[k,calibration.map(x=>x[k]).sort((a,b)=>a-b)[9]]))
+ }
+ const d=k=>raw[k]-neutral[k],mir=$('mirror').checked?-1:1
+ const blink=k=>1-limit(settings.blink*(d(k)-.04)/Math.max(.28,.59-neutral[k]*.68),0,1)
+ let L=mir===1?'l':'r',R=L==='l'?'r':'l'
+ const axis=(k,v,max)=>limit((settings['rev'+k]?-1:1)*v*settings[k],-max,max)
+ signal=clamp(Math.max(d('jaw'),d('gap')*.7))
+ const opening=clamp((signal-settings.threshold)*settings.gain)**.78
+ state.q={AngleX:axis('X',mir*d('x'),23),AngleY:clamp(axis('Y',d('y'),20),...pitchRange()),AngleZ:axis('Z',mir*d('z'),14),
+ EyeLOpen:blink(L),EyeROpen:blink(R),MouthOpenY:opening,MouthForm:limit(d('smile')*2.5),
+ EyeBallX:limit(-mir*d('bx')*2.3),EyeBallY:limit(d('by')*2.2),BrowLY:limit(d('b'+L)*1.75),BrowRY:limit(d('b'+R)*1.75)}
+ drawMesh();status('正在跟随你的动作。位置改变时，正视镜头再点「重新校准」。')
+ send()
+}
+addEventListener('pagehide',()=>{stopped++;stream?.getTracks().forEach(track=>track.stop());tracker?.close()})
+
+// The capture stream has no speaker or recording connection. Only a normalized mouth value goes to the renderer.
+const voiceDefaults={mix:'both',floor:-48,boost:1,decay:100}
+let voice={...voiceDefaults,...read('audio')},audio=null,request=0,noise=null
+function control(parent,k,name,min,max,step,fmt,obj,get,oninput){
+ const wrap=document.createElement('label')
+ wrap.className='slider'
+ wrap.innerHTML='<span></span><input type="range"><output></output>'
+ const [text,input,out]=wrap.children;text.textContent=name
+ Object.assign(input,{min,max,step,id:k})
+ input.setAttribute('aria-label',name)
+ const refresh=()=>{input.value=obj[k];out.textContent=fmt(obj[k])}
+ input.oninput=()=>{obj[k]=input.valueAsNumber;refresh();oninput()}
+ $(parent).append(wrap);get.push(refresh);refresh()
+}
+const voiceControls=[]
+function voiceRead(){
+ voiceControls.forEach(f=>f());$('mix').value=voice.mix
+ $('gateMark').style.left=clamp((voice.floor+75)/75)*100+'%'
+}
+function voiceUpdate(){voiceRead();save('audio',voice);state.voiceOnly=voice.mix==='voice';send()}
+control('voicectl','floor','噪声门限',-70,-18,1,v=>v+' dB',voice,voiceControls,voiceUpdate)
+control('voicectl','boost','开口灵敏度',.2,3,.05,v=>v.toFixed(2)+'×',voice,voiceControls,voiceUpdate)
+control('voicectl','decay','闭嘴缓冲',30,260,10,v=>v+' ms',voice,voiceControls,voiceUpdate)
+voiceRead()
+$('mix').onchange=()=>{voice.mix=$('mix').value;voiceUpdate()}
+$('audioReset').onclick=()=>{Object.assign(voice,voiceDefaults);voiceUpdate()}
+function micStatus(t){$('audioStatus').textContent=t}
+function setMic(on){
+ $('micPower').textContent=on?'关闭麦克风':'开启麦克风';$('micPower').classList.toggle('on',on)
+ $('micQuick').classList.toggle('on',on);$('micQuick').querySelector('span').textContent=on?'麦克风开':'麦克风'
+ $('audioTab').classList.toggle('active',on)
+ $('audioDevices').disabled=false;$('noise').disabled=!on
+ for(let k of ['micPower','micQuick']){$(k).disabled=false;$(k).setAttribute('aria-pressed',String(on))}
+}
+
+function releaseSound(a){if(!a)return;clearInterval(a.tick);a.stream?.getTracks().forEach(t=>t.stop());a.ctx?.close().catch(()=>{})}
+function stopMic(reason){
+ request++;releaseSound(audio);audio=null;noise=null
+ state.voice=null;delete state.beat;delete state.voiceOnly
+ $('volume').style.width='0';$('db').textContent='— dB';$('noise').textContent='测量环境底噪'
+ setMic(false);describeInput('audioDevices');if(!stream&&state.mode!=='demo')status('开启面捕后正视镜头，自然闭嘴，保持一秒完成校准。');micStatus(reason||'麦克风已关闭。开启面捕时，嘴部继续跟随摄像头。');send()
+}
+$('noise').onclick=()=>{
+ if(!audio)return
+ noise={since:performance.now(),db:[]}
+ $('noise').textContent='正在测量…';$('noise').disabled=true
+ micStatus('请安静两秒，让麦克风测量周围的声音。')
+}
+function levels(a){
+ if(a!==audio)return
+ const now=performance.now()
+ a.node.getFloatTimeDomainData(a.samples)
+ let sum=0;for(const v of a.samples)sum+=v*v
+ let db=clamp(10*Math.log10(sum/a.samples.length+1e-10),-90,0)
+ $('volume').style.width=clamp((db+75)/75)*100+'%';$('db').textContent=Math.round(db)+' dB'
+ if(noise){
+  noise.db.push(db)
+  if(now-noise.since>=2000){
+   let baseline=noise.db.sort((x,y)=>x-y)[Math.floor(noise.db.length*.9)]
+   if(baseline < -82||baseline > -28)micStatus(baseline < -82?'输入几乎无声，请检查设备静音状态。原门限已保留。':'环境声音较大，请安静后重试。原门限已保留。')
+   else{voice.floor=clamp(Math.round(baseline)+7,-70,-18);voiceUpdate();micStatus('已设置门限 '+voice.floor+' dB。请正常说话，观察模型开口。')}
+   noise=null;$('noise').textContent='测量环境底噪';$('noise').disabled=false
+  }
+ }
+ const raw=clamp((db-voice.floor)/Math.max(15,-14-voice.floor))
+ const target=noise?0:clamp(raw**1.25*voice.boost)
+ const dt=clamp(now-a.last,1,180);a.last=now
+ a.open+=(target-a.open)*(1-Math.exp(-dt/(target>a.open?24:voice.decay*.56)))
+ state.voice=a.open<.012?0:Math.round(1000*a.open)/1000
+ state.voiceOnly=voice.mix==='voice';state.beat=Math.floor(now/500);send()
+}
+async function toggleMic(){
+ if(audio){stopMic();return}
+ const token=++request,dev=$('audioDevices').value
+ $('audioDevices').disabled=$('micPower').disabled=$('micQuick').disabled=true
+ micStatus('请选择允许使用麦克风。声音仅用于本地计算口型。')
+ let a={open:0}
+ try{
+  a.ctx=new AudioContext({latencyHint:'interactive'});const ready=a.ctx.resume().catch(()=>{})
+  a.stream=await navigator.mediaDevices.getUserMedia({video:false,audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:false,...(dev?{deviceId:{exact:dev}}:{})}})
+  if(token!==request){releaseSound(a);return}
+  await ready
+  if(a.ctx.state!=='running')await a.ctx.resume()
+  a.source=a.ctx.createMediaStreamSource(a.stream);a.node=a.ctx.createAnalyser();a.node.fftSize=2048
+  a.source.connect(a.node);a.samples=new Float32Array(a.node.fftSize)
+  const track=a.stream.getAudioTracks()[0]
+  track.onended=()=>{if(a===audio){stopMic('麦克风已断开，请重新选择设备。');toast('麦克风已断开，请重新选择设备。');devices()}}
+  track.onmute=()=>{if(a===audio)micStatus('输入已静音，请检查麦克风。')}
+  track.onunmute=()=>{if(a===audio)micStatus('麦克风已恢复。')}
+  audio=a;a.last=performance.now();setMic(true);devices()
+  if(state.mode==='demo')demo(false)
+  if(!stream)status('口型正跟随麦克风。开启面捕可以同时跟踪头部和眼睛。')
+  micStatus('麦克风正在工作。说话时观察输入音量和上方的模型开口。')
+  a.tick=setInterval(()=>levels(a),33);levels(a)
+ }catch(error){
+  releaseSound(a)
+  if(token===request){
+   const msg=inputFailure(error,false)
+   stopMic(msg);devices();toast(msg)
+  }
+ }
+}
+$('micPower').onclick=toggleMic
+$('micQuick').onclick=()=>{if(!audio)$('audioTab').click();toggleMic()}
+$('resetAccess').onclick=()=>{
+ if(audio||stream||busy||$('micQuick').disabled){toast('请先关闭面捕和麦克风');$('inputGuide').close();return}
+ $('inputGuide').close();host.postMessage('reset-input-access')
+}
+addEventListener('pagehide',()=>{request++;releaseSound(audio)})
+const desk={height:480,top:true,...read('float'),through:false,on:false}
+let surface=null,painted=0,waiting=false
+const off=document.createElement('canvas'),ctx=off.getContext('2d',{willReadFrequently:true}),deskControls=[]
+function drop(){
+ if(surface){host.releaseBuffer(surface.buffer);surface=null}
+ waiting=false
+}
+function deskUi(){
+ $('floatPower').textContent=desk.on?'关闭悬浮窗':'显示角色'
+ $('floatPower').classList.toggle('on',desk.on);$('floatQuick').classList.toggle('on',desk.on)
+ $('floatQuick').setAttribute('aria-pressed',String(desk.on));$('deskTab').classList.toggle('active',desk.on)
+ $('floatStatus').textContent=desk.on?(desk.through?'已开启鼠标穿透。取消下方勾选即可恢复拖动。':'悬浮窗已开启，跟随左侧构图。拖动角色可以移动，滚轮可缩放。'):'只在桌面显示角色，跟随左侧构图。即使预览和 OBS 有背景，悬浮窗也保持透明。'
+ $('topmost').checked=desk.top;$('passthrough').checked=desk.through;deskControls.forEach(f=>f())
+}
+function updateDesk(reset=false){
+ save('float',{height:desk.height,top:desk.top})
+ deskUi()
+ if(!desk.on)drop()
+ host.postMessage('desktop:'+JSON.stringify({...desk,reset}))
+}
+control('deskctl','height','角色窗口高度',180,1100,10,v=>v+' px',desk,deskControls,()=>updateDesk())
+$('topmost').onchange=()=>{desk.top=$('topmost').checked;updateDesk()}
+$('passthrough').onchange=()=>{desk.through=$('passthrough').checked;updateDesk()}
+$('deskCenter').onclick=()=>{desk.on=true;desk.through=false;desk.height=480;updateDesk(true)}
+$('floatPower').onclick=()=>{desk.on=!desk.on;updateDesk()}
+$('floatQuick').onclick=()=>{$('deskTab').click();$('floatPower').click()}
+host.addEventListener('sharedbufferreceived',e=>{
+ const buffer=e.getBuffer()
+ if(!desk.on||!e.additionalData?.desk){host.releaseBuffer(buffer);return}
+ drop();surface={ticket:e.additionalData.desk,buffer,pixels:new Uint8ClampedArray(buffer)}
+})
+host.addEventListener('message',({data})=>{
+ if(!data.startsWith('desktop:'))return
+ let action=data.slice(8)
+ if(surface&&action==='ack:'+surface.ticket)waiting=false
+ else if(action==='failed'){drop();desk.on=false;deskUi();toast('创建悬浮窗失败，请关闭后重试。')}
+ else if(action==='panel')$('deskTab').click()
+ else if(action==='up'||action==='down'){desk.height=clamp(desk.height+(action==='up'?40:-40),180,1100);updateDesk()}
+})
+// Copy only the model canvas into shared memory before Chromium releases its WebGL back buffer.
+window.desktopFrame=(canvas,ms)=>{
+ if(!desk.on||!surface||waiting||ms-painted<32)return
+ try{
+  let h=desk.height,w=Math.round(h*canvas.width/canvas.height)
+  if(w>1440){h=Math.max(1,Math.round(h*1440/w));w=1440}
+  if(off.width!==w||off.height!==h){off.width=w;off.height=h;ctx.imageSmoothingQuality='high'}
+  ctx.clearRect(0,0,w,h);ctx.drawImage(canvas,0,0,w,h)
+  surface.pixels.set(ctx.getImageData(0,0,w,h).data)
+  waiting=true;painted=ms
+  host.postMessage(['deskFrame',surface.ticket,w,h].join(':'))
+ }catch{desk.on=false;updateDesk();toast('悬浮窗绘制异常，请重试。')}
+}
+deskUi()
+addEventListener('pagehide',()=>{if(desk.on){desk.on=false;updateDesk()}})
+
+selectModel(pref.id);background(pref.bg);clearMesh();devices();host.postMessage('list')
+window.runDiagnostics=async()=>{
+ let log=x=>host.postMessage('verify:'+x)
+ try{
+  let can=document.querySelector('iframe').contentDocument.querySelector('canvas')
+  log('render '+can.dataset.ready+' '+can.width+'x'+can.height)
+  const model=await load(),c=document.createElement('canvas');c.width=320;c.height=240
+  c.getContext('2d').fillRect(0,0,320,240)
+  log('detector on blank '+model.detectForVideo(c,performance.now()).faceLandmarks.length)
+  const frame=document.querySelector('iframe').contentWindow
+  log('alpha result '+JSON.stringify(frame.testAlpha()))
+  log('bounds '+[innerWidth,innerHeight,document.querySelector('main').scrollHeight,document.querySelector('main').clientHeight])
+  log('controls '+JSON.stringify(state))
+ }catch(e){log('error '+e.message)}
+}
+ext?.connect({
+ host:'studio',toast,revision:()=>state.revision,
+ context:()=>({mode:state.mode,pose:state.mode==='live'?state.q:{},expressions:['自然',...(meta?.names||[])],expression:state.fx}),
+ apply(m){
+  if(m.expression==null)return
+  const n=m.expression
+  if(!Number.isInteger(n)||n<0||!$('express').children[n])throw Error('当前模型没有该表情。')
+  $('express').children[n].click()
+  return '已切换表情。'
+ }
+})

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Shiro Editor</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><div class="logo"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><defs><linearGradient id="shiro" x2=".55" y2="1"><stop stop-color="#8271ff"/><stop offset="1" stop-color="#4238c6"/></linearGradient></defs><rect x="3" y="3" width="122" height="122" rx="31" fill="url(#shiro)"/><path transform="translate(12 0)" d="M 83 26 L 72 42 H 50 C 39 42 36 49 47 52 L 69 58 C 94 65 80 102 50 102 H 18 L 29 86 H 55 C 67 86 70 79 59 76 L 37 70 C 12 63 26 26 56 26 Z" fill="#fff"/></svg><i>Shiro</i> Editor</div>
+<div class="flex"><button id="create" data-i="plus">新建</button><button id="open" data-i="folder">打开</button><button id="sample" title="重新打开内置的小扒菜" data-i="cat">示例</button></div>
+<div class="filename"><div class="doc"><div><strong id="file">未命名</strong><small id="suffix">.shiroproj</small><b id="mod"></b></div><button id="stamp" title="自动保存与最近工程">最近工程</button></div></div>
+<div class="flex"><button id="undo" data-i="undo" title="撤销 Ctrl+Z"></button><button id="redo" data-i="redo" title="重做 Ctrl+Y"></button><span class="separator"></span><button id="openExtensions" title="管理扩展"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 3v7M14 6.5h7"/></svg>扩展</button><button id="help" data-i="help" title="快速入门"></button><button id="project" title="保存独立工程副本 Ctrl+Shift+S" data-i="folder">另存为</button><button id="save" data-i="save" class="primary">导出模型</button></div></header>
+<main>
+<aside class="left"><div class="heading"><h2>图层</h2><em id="total"></em><span class="fill"></span><button id="add" data-i="plus" title="导入图层">导入</button><button id="all" title="显示全部图层" data-i="eye"></button></div>
+<label class="search"><span data-i="search"></span><input id="query" placeholder="搜索图层" type="search"></label><div class="scroll" id="layers"></div>
+<div class="foot"><span id="size"></span><span class="fill"></span><button id="solo" data-i="isolate" title="只预览选中图层">独显</button></div></aside>
+<section class="stage">
+<div class="bar">
+<div class="flex" id="tools"><button data-i="pointer" data-mode="pick" title="点选部件 V">选择</button><button data-mode="move" data-i="move" title="移动当前图层 M">移动</button><button data-mode="mesh" data-i="mesh" title="拖动网格上的顶点 G">网格</button><button data-mode="hand" data-i="hand" title="平移画布 Space"></button></div>
+<span class="fill"></span><button id="auto" data-i="mesh" title="给新建角色指定部件用途" disabled>快速绑定</button><button id="demo" data-i="play">动作预览</button>
+</div>
+<div id="viewport"><canvas id="scene"></canvas><canvas id="overlay"></canvas>
+<div class="pal"><button title="深色" data-bg="night"></button><button title="浅色" data-bg="light"></button><button title="透明棋盘" data-bg="clear"></button><button title="绿幕" data-bg="green"></button></div>
+<div id="hud"><button id="minus" data-i="minus"></button><button id="percent" title="还原比例">100%</button><button id="plus" data-i="plus"></button><span class="separator"></span><button id="bust">半身</button><button id="whole">全身</button><button id="focus" data-i="focus" title="聚焦选中图层 F"></button></div>
+<div id="notice" hidden></div></div>
+<div id="status"><span id="hint"></span><span class="fill"></span><span id="pos"></span></div>
+</section>
+<aside class="right"><nav><button data-tab="part">部件</button><button data-tab="warp">变形</button><button data-tab="expression">表情</button><button data-tab="spring">物理</button></nav>
+<div class="scroll" id="side"><div id="inspector"></div>
+<div class="heading"><h2>姿态预览</h2><span class="fill"></span><button id="reset" data-i="reset">复位</button></div>
+<div id="params"></div></div></aside></main>
+<input type="file" multiple accept=".png,.psd" hidden id="files">
+<dialog id="start">
+<h1>新建角色工程</h1><p>导入分层立绘，或创建一个空画布。</p>
+<div class="line"><button id="fromArt" data-i="folder" class="primary">从 PSD / PNG 新建</button></div>
+<div class="tip">支持 8 位 RGB 分层 PSD 或多张透明 PNG。图层应栅格化并保留透明背景。隐藏层以 0% 不透明度导入。</div>
+<div class="rule"></div><div class="row"><label>工程名称</label><input id="title" maxlength="64" value="新角色"></div>
+<div class="row"><label>画布尺寸</label><input type="number" id="w" value="1600"> × <input type="number" id="h" value="2400"> px</div>
+<div class="line"><button id="cancel">取消</button><button id="blank" class="primary">创建空白工程</button></div></dialog>
+<div id="welcome"><div class="mark" data-i="mesh"></div><h1>创建你的第一个角色</h1><p>从分层 PSD 或透明 PNG 开始</p><button class="primary" id="quick" data-i="plus">新建角色工程</button><div class="line"><button id="recent">打开工程</button><button id="example">体验小扒菜</button></div><button id="history">最近工程　›</button><div id="homeList"></div></div>
+<dialog id="mapping"><h1>快速绑定</h1><p>根据图层名称预选用途。逐层确认后应用，所有修改可一次撤销。</p>
+<div class="tip">新导入的分层立绘可用「精细绑定」生成局部网格、眼口联动和肩颈曲面。先勾选，再检查每层用途。</div>
+<div class="toggles"><label><input type="checkbox" id="detail"> 精细绑定</label><label><input type="checkbox" checked id="depth"> 头部与五官曲面</label><label><input type="checkbox" id="hair"> 发束物理链</label></div><div id="roles" class="scroll"></div><div class="line"><button id="back">取消</button><button id="apply" class="primary">应用绑定</button></div></dialog>
+<dialog id="sheet"><h2>九宫格检查</h2><canvas id="sheetImage"></canvas><p id="audit"></p><div class="line"><button id="leaveSheet">关闭</button><button class="primary" id="saveSheet">保存 PNG</button></div></dialog>
+<dialog id="drafts"><h1>最近工程</h1><p>修改会自动保存到本地草稿。关闭窗口、切换工程前也会保存。另存为可导出独立副本。</p><div id="draftList"></div><div class="line"><button id="draftPath">打开草稿文件夹</button><button id="closeDrafts" class="primary">关闭</button></div></dialog>
+<div id="layerMenu" hidden></div>
+<dialog id="guide"><h3>曲面与细分</h3><p>在「变形」页选择父级曲面和关键角度，拖动青色网格。要微调单个部件，点「编辑局部关键帧」。普通网格下按住 Shift 点击三角形可以加点。切换背景后点「九宫格检查图」查看边缘。</p><h1>从哪里开始？</h1>
+<h3>制作新角色</h3><p>把分层 PSD 或一批 PNG 拖入左栏，右键可以分类、翻转、复制。点击「快速绑定」，勾选「精细绑定」，核对用途。确认后点击「动作预览」检查头部、眼睛和口型。选发束 → 物理 → 编辑链条，拖动根部和各节。选部件 → 联合关键帧，可组合眼睛开合与视线方向等参数。</p><h3>调整小扒菜或已有的 .shiro</h3><p>点选画布上的部件，或在左侧搜索「猫耳」「红发」。滚轮缩放，按住空格拖动画布，按 F 聚焦。移动工具拖动整层，网格工具拖动顶点。隐藏和独显仅用于检查。</p>
+<h3>只修某个角度</h3><p>在部件的「编辑范围」选择姿态关键帧，再选转头、抬头的角度。修改会随角度插值。选「全部姿态」则修改基础网格。没有关键帧时，可给部件添加参数绑定，选择端点后拖动网格。</p>
+<h3>从 PSD 或分层 PNG 做新角色</h3><p>选择「新建」，导入分层 PSD，或者一次选取同尺寸、透明背景、对齐好的 PNG。文件按名称从后到前排列，建议从 01 开始编号。自动生成基础网格后，需要自行绑定参数。可用「显隐绑定」让睁眼和闭眼图层交替显示。</p>
+<h3>预览和导出</h3><p>姿态滑杆只用于预览，点「表情」可将当前姿态保存成表情。Ctrl+Z 撤销，Ctrl+Y 重做，Ctrl+S 保存草稿，Ctrl+Shift+S 另存工程副本，点「导出模型」生成新包。回到 Shiro 日常版点「导入模型」。本编辑器仅支持 Shiro v1。</p>
+<button class="primary" id="ok">开始编辑</button></dialog>
+<div id="loading">正在打开模型…</div>
+<script src="engine.js"></script><script src="animate.js"></script><script src="renderer.js"></script><script src="psd.js"></script><script src="model.js"></script><script src="binding.js"></script><script src="channels.js"></script><script src="keyforms.js"></script><script src="workshop.js"></script><script src="physics.js"></script><script src="drafts.js"></script><script src="extensions.js"></script><script src="editor.js"></script><script src="layerActions.js"></script><script src="batch.js"></script><script src="check.js"></script>
+</body></html>

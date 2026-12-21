@@ -1,0 +1,96 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Shiro Studio</title><link rel="stylesheet" href="/studio.css"></head>
+<body>
+<div id="stage">
+ <div id="decor"><i>✦</i><i>✦</i></div>
+ <iframe src="/obs" title="角色预览" allow="camera 'none'; microphone 'none'"></iframe>
+ <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><defs><linearGradient id="shiro" x2=".55" y2="1"><stop stop-color="#354f76"/><stop offset="1" stop-color="#11213e"/></linearGradient></defs><rect x="3" y="3" width="122" height="122" rx="31" fill="url(#shiro)"/><path transform="translate(12 0)" d="M 83 26 L 72 42 H 50 C 39 42 36 49 47 52 L 69 58 C 94 65 80 102 50 102 H 18 L 29 86 H 55 C 67 86 70 79 59 76 L 37 70 C 12 63 26 26 56 26 Z" fill="#fff"/></svg>Shiro<span>STUDIO　/　日常版</span></div>
+ <button id="openExtensions" title="管理扩展"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 3v7M14 6.5h7"/></svg>扩展</button><button id="goBg" title="更换背景"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="M4 18l5-5 3 3 4-4 5 5"/></svg>更换背景</button>
+ <div id="loading">正在加载角色…</div>
+ <div id="zoom"><button>特写</button><button>半身</button><button>全身</button></div>
+</div>
+<main>
+ <header class="row"><h1>面捕控制台</h1><div class="row topActions"><button id="floatQuick" title="开关透明桌面悬浮窗"><svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3"/><rect x="11" y="11" width="8" height="6" rx="1.5" fill="currentColor"/></svg>桌面悬浮</button><button id="obs" class="pill" title="查看 OBS 设置">OBS 等待连接</button></div></header>
+ <div class="row chooser"><select id="models" aria-label="当前模型"></select><button id="import" class="sub" title="打开 .shiro 角色包"><svg viewBox="0 0 24 24"><path d="M4 15v5h16v-5M12 16V3M6 9l6-6 6 6"/></svg>导入模型</button></div>
+ <div class="inputRow">
+  <label><span>摄像头</span><select id="device" aria-label="摄像头"><option value="">系统默认</option></select></label>
+  <label><span>麦克风</span><select id="audioDevices" aria-label="麦克风"><option value="">系统默认</option></select></label>
+  <button id="refreshInputs" class="sub" aria-label="刷新设备列表" title="刷新设备列表"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button>
+ </div>
+ <div class="row actions"><button id="camera"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M16 10 L22 6 V18 L16 14Z"/></svg><span>开启面捕</span></button><button id="cal" disabled>重新校准</button><button id="micQuick"><svg viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8"/></svg><span>麦克风</span></button><button id="demo">▷ 演示</button></div>
+ <div class="feedback"><div id="status" role="status">选好设备后开启面捕，正视镜头并自然闭嘴一秒。</div><button class="text" id="inputHelp">设备帮助</button></div>
+ <section class="monitor">
+  <div class="mesh"><canvas id="wire" width="360" height="290"></canvas><span id="tag">待机示意</span></div>
+  <div class="meters">
+   <div class="row"><b id="motion">等待面捕</b><button id="meshToggle" aria-pressed="true" title="显示或隐藏面部网格">网格开</button></div>
+   <div id="bars"></div>
+  </div>
+ </section>
+ <nav id="tabs"><button>面捕</button><button id="audioTab">麦克风</button><button id="deskTab">悬浮窗</button><button>表情</button><button>模型</button><button>背景</button></nav>
+ <div id="pages">
+  <section>
+   <div class="row settings"><h2>跟随方向</h2><label><input type="checkbox" id="mirror">镜像跟随</label></div>
+   <div class="row minor"><h2>嘴部响应</h2><button class="text" id="mouthTest" title="仅在本机预览中让角色张嘴，不影响 OBS">测试开口</button></div>
+   <div id="lips"></div>
+   <p class="tip">小声说话时嘴不动，调高灵敏度或降低阈值。闭嘴也动时，提高阈值。</p>
+   <div class="row minor"><h2>头部方向</h2><div class="row"><button class="text" id="pitchTest" title="让预览和桌面角色先抬头再低头，不影响 OBS">测试抬头 / 低头</button><button class="text" id="reset">恢复默认</button></div></div>
+   <div id="axes"></div>
+   <div class="row minor"><h2>眼睛与平滑</h2></div>
+   <div id="extra"></div>
+   <p class="tip">方向和灵敏度按模型保存。侧倾指耳朵靠近肩膀的动作。</p>
+  </section>
+  <section hidden>
+   <div class="row minor"><h2>麦克风口型</h2><button id="micPower" class="text">开启麦克风</button></div>
+   <div class="row paired"><h2>口型来源</h2><select id="mix" aria-label="口型来源"><option value="both">面捕 + 声音</option><option value="voice">只用声音</option></select></div>
+   <div class="row soundMeter"><span>输入音量</span><div class="level"><i id="volume"></i><em id="gateMark"></em></div><output id="db">— dB</output></div>
+   <div id="voicectl"></div>
+   <div class="row minor"><button class="text" id="noise" disabled>测量环境底噪</button><button class="text" id="audioReset">恢复默认</button></div>
+   <p id="audioStatus">无需开启摄像头。音量只在本机用于驱动开口，不会录音或传给 OBS。</p>
+   <p class="tip">声音超过橙线时触发开口。混合模式取面捕和声音中较大的开口值。关闭麦克风后恢复面捕口型。</p>
+  </section>
+  <section hidden>
+   <div class="row minor"><h2>透明桌面悬浮</h2><button id="floatPower" class="text">显示角色</button></div>
+   <p id="floatStatus">只在桌面显示角色，跟随左侧构图。即使预览和 OBS 有背景，悬浮窗也保持透明。</p>
+   <div id="deskctl"></div>
+   <div class="row flags"><label><input type="checkbox" id="topmost" checked>始终置顶</label><label><input type="checkbox" id="passthrough">鼠标穿透</label><button class="text" id="deskCenter">复位到右下角</button></div>
+   <div class="deskHelp"><b>拖动角色</b><span>移动位置</span><b>滚动滚轮</b><span>缩放角色</span><b>右键角色</b><span>返回控制台</span></div>
+   <p>开启穿透后可在控制台取消。可最小化主窗口，退出程序会同时关闭悬浮窗。</p>
+  </section>
+  <section hidden>
+   <div class="row minor"><h2>模型表情</h2><button class="text" id="natural">恢复自然</button></div>
+   <div id="express"></div>
+   <p class="note">来自模型的表情文件。面捕或麦克风开启时优先跟随实时口型，表情仍可控制嘴角和眉眼。</p>
+  </section>
+  <section hidden>
+   <div class="row minor"><h2>模型库</h2><button class="text" id="folder">从文件夹导入</button></div>
+   <p>将 .shiro 文件拖到窗口，或点击「导入模型」。导入后可在顶部切换角色。</p>
+   <div id="modelInfo"></div>
+   <div class="row minor"><h2>构图</h2><button class="text" id="center">重置位置</button></div>
+   <div id="crop"></div>
+   <div class="row minor"><h2>参数映射</h2><button class="text" id="auto">自动匹配</button></div>
+   <p>检测有数值但模型不动时，可指定参数。原模型需已绑定对应动作。</p>
+   <div id="mapping"></div>
+  </section>
+  <section hidden>
+   <div class="row minor"><h2>预览背景</h2><button class="text" id="image">＋ 导入图片</button></div>
+   <div id="swatches"></div>
+   <div class="row colors"><label><input type="color" id="picker" value="#303b53">自选颜色</label><span id="hex"></span></div>
+   <select id="images" aria-label="已导入的背景图"><option value="">选择已导入的背景图</option></select>
+   <div class="row minor"><h2>直播背景</h2><label><input type="checkbox" id="sync">同步至 OBS</label></div>
+   <p id="bgNote"></p>
+  </section>
+ </div>
+ <footer class="row"><button id="openObs"><span id="output">OBS 透明输出</span>　›</button><button class="sub" id="copy">复制地址</button></footer>
+</main>
+<dialog id="inputGuide">
+ <h2>摄像头与麦克风</h2>
+ <p>展开上方的设备列表。若只看到系统默认，可点「授权显示」并确认。选择会保存在本机，启动时不会自动采集。</p>
+ <p>面捕优先选普通彩色镜头，如 HD Webcam。红外镜头可能没有可用画面。选择 OBS 虚拟摄像头时，先在 OBS 启动虚拟摄像机，避免把角色输出送回面捕。</p>
+ <p>只直播角色时，OBS 添加「浏览器」来源即可。如果「视频采集设备」也用了同一台摄像头，请先停用该来源再试。读取失败也可能与摄像头遮挡开关、驱动或权限有关。</p>
+ <p>声音口型只驱动角色。直播收音仍需在 OBS 里单独选择麦克风。</p>
+ <p id="inputDetail">尚无设备错误</p>
+ <div class="row"><button class="sub" id="privacy-camera">相机隐私设置</button><button class="sub" id="privacy-microphone">麦克风隐私设置</button></div>
+ <div class="row"><button class="text" id="resetAccess">重置 Shiro 设备授权</button><button id="closeInputHelp">关闭</button></div>
+ </dialog>
+ <dialog id="guide"><h2>连接 OBS</h2><code>http://127.0.0.1:17846/obs</code><p>在 OBS 来源里添加「浏览器」，取消勾选「本地文件」，粘贴地址。建议 900 × 1080，30 帧。把角色放到游戏或视频来源上方。</p><p>如果用过旧助手，请右键这个来源刷新一次。网格和摄像头画面只在本机处理，不进入直播画面。</p><div class="row"><button id="copy2" class="sub">复制地址</button><button id="close">关闭</button></div></dialog>
+<div id="toast" hidden></div>
+<video playsinline muted></video><script src="/extensions.js"></script><script type="module" src="/app.js"></script></body></html>

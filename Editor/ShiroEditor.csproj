@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+
+
+<Version>0.1.0-beta.1</Version>
+<TargetFramework>net10.0-windows</TargetFramework><RuntimeIdentifier>win-x64</RuntimeIdentifier>
+<OutputType>WinExe</OutputType><UseWindowsForms>true</UseWindowsForms>
+<ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+<SelfContained>true</SelfContained><PublishSingleFile>true</PublishSingleFile>
+<EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+<IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+<DebugType>none</DebugType><EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+<ApplicationIcon>Shiro.ico</ApplicationIcon><AssemblyName>ShiroEditor</AssemblyName><Product>Shiro Editor</Product>
+</PropertyGroup>
+<ItemGroup>
+
+<Reference Include="Microsoft.Web.WebView2.Core"><HintPath>sdk/lib_manual/netcoreapp3.0/Microsoft.Web.WebView2.Core.dll</HintPath><Private>true</Private></Reference>
+<Reference Include="Microsoft.Web.WebView2.WinForms"><HintPath>sdk/lib_manual/netcoreapp3.0/Microsoft.Web.WebView2.WinForms.dll</HintPath><Private>true</Private></Reference>
+<EmbeddedResource Include="sdk/runtimes/win-x64/native/WebView2Loader.dll" LogicalName="loader" />
+<EmbeddedResource Include="ui/**/*"><LogicalName>ui/%(RecursiveDir)%(Filename)%(Extension)</LogicalName></EmbeddedResource>
+</ItemGroup>
+<ItemGroup>
+  <PackageReference Include="Jint" Version="4.18.2" />
+  <Compile Include="../Shared/*.cs" Link="Extensions/%(Filename)%(Extension)" />
+  <EmbeddedResource Include="../Shared/extensions.js" LogicalName="ui/extensions.js" />
+</ItemGroup>
+</Project>
