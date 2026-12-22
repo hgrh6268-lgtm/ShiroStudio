@@ -1,0 +1,127 @@
+{
+  "api": 2,
+  "id": "shiro.spatial",
+  "name": "画面增强 · 空间引擎",
+  "version": "1.0.0",
+  "description": "AMD FidelityFX FSR 1（EASU + RCAS）与 NVIDIA Image Scaling（NVSharpen）单帧保边超分，附可选写实滤镜。着色器源码与参数全部在本插件内，禁用或卸载后直播助手恢复原始渲染。",
+  "hosts": ["studio"],
+  "permissions": ["studio.render", "studio.ui"],
+  "commands": [
+    { "id": "apply", "title": "应用画面增强", "host": "studio" },
+    { "id": "off", "title": "关闭画面增强", "host": "studio" },
+    { "id": "toggle", "title": "快捷开关画面增强", "host": "studio" }
+  ],
+  "frame": false,
+  "ui": {
+    "buttons": [
+      {
+        "id": "spatial-quick",
+        "label": "画面增强",
+        "title": "快捷开关：点一下开/关画面增强；详细设置在「扩展」里",
+        "after": "goBg",
+        "command": "toggle",
+        "showSetting": "quickShow",
+        "labelSetting": "quickLabel",
+        "afterSetting": "quickAfter"
+      }
+    ]
+  },
+  "settings": [
+    {
+      "key": "engine",
+      "title": "画质引擎",
+      "type": "select",
+      "default": "fsr1",
+      "group": "空间引擎",
+      "options": [
+        { "value": "off", "label": "原始渲染 · 关闭所有处理" },
+        { "value": "fsr1", "label": "AMD FSR 1 · EASU + RCAS" },
+        { "value": "nis", "label": "NVIDIA NIS · NVSharpen" }
+      ],
+      "hint": "两家官方 MIT 开源算法，单帧工作、无鬼影、不改角色长相"
+    },
+    {
+      "key": "quality",
+      "title": "画质档位",
+      "type": "select",
+      "default": "quality",
+      "group": "空间引擎",
+      "options": [
+        { "value": "dlaa", "label": "原生 1x · 仅锐化" },
+        { "value": "quality", "label": "质量 · 渲染 67%" },
+        { "value": "balanced", "label": "平衡 · 渲染 59%" },
+        { "value": "performance", "label": "性能 · 渲染 50%" },
+        { "value": "ultra", "label": "超级性能 · 渲染 40%" }
+      ],
+      "hint": "按较低分辨率渲染，再由引擎重建到输出尺寸"
+    },
+    {
+      "key": "sharp",
+      "title": "锐化强度",
+      "type": "number",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "unit": "%",
+      "group": "空间引擎",
+      "hint": "FSR 1 用 RCAS、NIS 用 NVSharpen，0 不锐化、100 最锐"
+    },
+    {
+      "key": "style",
+      "title": "写实滤镜（可选）",
+      "type": "select",
+      "default": "off",
+      "group": "写实滤镜",
+      "options": [
+        { "value": "off", "label": "关闭 · 只用空间引擎" },
+        { "value": "real", "label": "写实 · 自然光感" },
+        { "value": "cinema", "label": "电影 · 青橙光晕" },
+        { "value": "soft", "label": "柔和通透 · 空气感" },
+        { "value": "cool", "label": "冷峻 · 冷色调" }
+      ],
+      "hint": "在超分之后做色彩分级；默认关闭，只做保边超分"
+    },
+    {
+      "key": "intensity",
+      "title": "滤镜总强度",
+      "type": "number",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "unit": "%",
+      "group": "写实滤镜",
+      "hint": "写实滤镜整体强度，0 等于关闭风格"
+    },
+    {
+      "key": "quickShow",
+      "title": "显示顶部「画面增强」快捷按钮",
+      "type": "toggle",
+      "default": true,
+      "group": "快捷按钮",
+      "hint": "关闭后顶栏不再显示该按钮，插件与画面增强照常工作"
+    },
+    {
+      "key": "quickLabel",
+      "title": "按钮文案",
+      "type": "text",
+      "default": "画面增强",
+      "maxLength": 8,
+      "group": "快捷按钮",
+      "hint": "最多 8 个字，改完立即更新顶栏按钮"
+    },
+    {
+      "key": "quickAfter",
+      "title": "按钮位置",
+      "type": "select",
+      "default": "goBg",
+      "group": "快捷按钮",
+      "options": [
+        { "value": "goBg", "label": "「更换背景」后面" },
+        { "value": "openExtensions", "label": "「扩展」后面" }
+      ],
+      "hint": "快捷按钮在顶栏的排列位置"
+    }
+  ]
+}

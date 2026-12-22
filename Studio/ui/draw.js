@@ -24,6 +24,131 @@ gl.linkProgram(program);ensure(gl.getProgramParameter(program,gl.LINK_STATUS),gl
 const a=gl.getAttribLocation(program,'a'),uv=gl.getAttribLocation(program,'uv'),uni=k=>gl.getUniformLocation(program,k),cam=uni('camera'),op=uni('op'),mask=uni('mask'),tint=uni('tint'),light=uni('light')
 gl.enableVertexAttribArray(a);gl.enableVertexAttribArray(uv);gl.enable(gl.BLEND)
 gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,1)
+// ---- v0.13.0: plugin post-processing ----
+// The core renderer ships no enhancement algorithm of its own. Running extensions holding the
+// studio.render permission hand a generic post chain to the host, published at GET /ext-render:
+//   { sr, ss, post: { passes: [ { frag, uniforms } ] } }
+// Each pass is a plain WebGL1 fragment shader with `varying vec2 st;` and `uniform sampler2D tex;`.
+// The host injects tex, px, inSize, outSize, up, seed/time and every numeric uniform the pass lists;
+// pass 0 reads the scene texture, middle passes ping-pong through FBOs, the last draws to the canvas.
+// Without an extension the scene renders straight to the canvas, exactly like the original app.
+let postCfg={sr:1,ss:1,passes:[],error:''}
+const post=(()=>{
+ const VS='attribute vec2 a;attribute vec2 uv;varying vec2 st;void main(){gl_Position=vec4(a,0.,1.);st=uv;}'
+ const mk=(kind,src)=>{const sh=gl.createShader(kind);gl.shaderSource(sh,src);gl.compileShader(sh);ensure(gl.getShaderParameter(sh,gl.COMPILE_STATUS),gl.getShaderInfoLog(sh));return sh}
+ const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW)
+ const uvBuf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,uvBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,0,1,0,0,1,1,1]),gl.STATIC_DRAW)
+ function bindQ(loc){
+  gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.enableVertexAttribArray(loc.a);gl.vertexAttribPointer(loc.a,2,gl.FLOAT,false,0,0)
+  gl.bindBuffer(gl.ARRAY_BUFFER,uvBuf);gl.enableVertexAttribArray(loc.uv);gl.vertexAttribPointer(loc.uv,2,gl.FLOAT,false,0,0)
+ }
+ function release(loc){
+  if(loc.a!==a&&loc.a!==uv)gl.disableVertexAttribArray(loc.a)
+  if(loc.uv!==a&&loc.uv!==uv)gl.disableVertexAttribArray(loc.uv)
+  gl.enableVertexAttribArray(a);gl.enableVertexAttribArray(uv)
+ }
+ let tex=null,fbo=null,srb=null,tw=0,th=0
+ function ensureTarget(W,H){
+  if(tex&&tw===W&&th===H)return
+  if(!tex){tex=gl.createTexture();fbo=gl.createFramebuffer();srb=gl.createRenderbuffer()}
+  gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,null)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
+  gl.bindRenderbuffer(gl.RENDERBUFFER,srb);gl.renderbufferStorage(gl.RENDERBUFFER,gl.STENCIL_INDEX8,W,H)
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0)
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.STENCIL_ATTACHMENT,gl.RENDERBUFFER,srb)
+  ensure(gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE,'后处理缓冲不可用，请降低渲染画质。')
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);tw=W;th=H
+ }
+ const mids=[]
+ function ensureMid(i,W,H){
+  while(mids.length<=i)mids.push({tex:null,fbo:null,w:0,h:0})
+  const m=mids[i];if(m.tex&&m.w===W&&m.h===H)return m
+  if(!m.tex){m.tex=gl.createTexture();m.fbo=gl.createFramebuffer()}
+  gl.bindTexture(gl.TEXTURE_2D,m.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,null)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
+  gl.bindFramebuffer(gl.FRAMEBUFFER,m.fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,m.tex,0)
+  ensure(gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE,'后处理缓冲不可用，请降低渲染画质。')
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);m.w=W;m.h=H;return m
+ }
+ function begin(W,H){ensureTarget(W,H);gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,W,H)}
+ const programs=new Map()
+ function compile(frag){
+  const hit=programs.get(frag);if(hit)return hit
+  const p=gl.createProgram()
+  gl.attachShader(p,mk(gl.VERTEX_SHADER,VS));gl.attachShader(p,mk(gl.FRAGMENT_SHADER,frag))
+  gl.linkProgram(p);ensure(gl.getProgramParameter(p,gl.LINK_STATUS),gl.getProgramInfoLog(p))
+  const loc={prog:p,a:gl.getAttribLocation(p,'a'),uv:gl.getAttribLocation(p,'uv'),tex:null,px:null,inSize:null,outSize:null,up:null,times:[],extras:[]}
+  const n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS)
+  for(let i=0;i<n;i++){
+   const info=gl.getActiveUniform(p,i);if(!info)continue
+   const u=gl.getUniformLocation(p,info.name)
+   if(info.name==='tex')loc.tex=u
+   else if(info.name==='px')loc.px=u
+   else if(info.name==='inSize')loc.inSize=u
+   else if(info.name==='outSize')loc.outSize=u
+   else if(info.name==='up')loc.up=u
+   else if(info.name==='seed'||info.name==='time')loc.times.push(u)
+   else loc.extras.push({name:info.name,loc:u})
+  }
+  programs.set(frag,loc);return loc
+ }
+ function configure(raw){
+  const next={sr:1,ss:1,passes:[],error:''}
+  try{
+   if(raw&&typeof raw==='object'){
+    const sr=+raw.sr,ss=+raw.ss
+    if(Number.isFinite(sr))next.sr=clamp(sr,1,3)
+    if(Number.isFinite(ss))next.ss=clamp(ss,1,2)
+    const list=raw.post&&Array.isArray(raw.post.passes)?raw.post.passes:[]
+    if(list.length>4)throw Error('后处理通道超过 4 个')
+    for(const pass of list){
+     if(!pass||typeof pass.frag!=='string'||pass.frag.length>65536)throw Error('后处理着色器无效')
+     const uniforms={}
+     for(const k of Object.keys(pass.uniforms||{})){const v=pass.uniforms[k];if(typeof v==='number'&&Number.isFinite(v))uniforms[k]=v}
+     next.passes.push({loc:compile(pass.frag),uniforms})
+    }
+   }
+  }catch(err){next.passes=[];next.error=String(err.message||err);console.warn('扩展后处理已停用：'+next.error)}
+  postCfg=next
+  return next
+ }
+ function run(W,H,passes,seed){
+  gl.disable(gl.STENCIL_TEST);gl.disable(gl.BLEND)
+  let inTex=tex,inW=tw,inH=th
+  for(let i=0;i<passes.length;i++){
+   const pass=passes[i],loc=pass.loc,last=i===passes.length-1
+   let outTex=null
+   if(last)gl.bindFramebuffer(gl.FRAMEBUFFER,null)
+   else{const m=ensureMid(i,W,H);gl.bindFramebuffer(gl.FRAMEBUFFER,m.fbo);outTex=m.tex}
+   gl.viewport(0,0,W,H)
+   gl.useProgram(loc.prog);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,inTex)
+   if(loc.tex)gl.uniform1i(loc.tex,0)
+   if(loc.px)gl.uniform2f(loc.px,1/inW,1/inH)
+   if(loc.inSize)gl.uniform2f(loc.inSize,inW,inH)
+   if(loc.outSize)gl.uniform2f(loc.outSize,W,H)
+   if(loc.up)gl.uniform1f(loc.up,inW!==W||inH!==H?1:0)
+   for(const u of loc.times)gl.uniform1f(u,seed)
+   for(const e of loc.extras)gl.uniform1f(e.loc,typeof pass.uniforms[e.name]==='number'?pass.uniforms[e.name]:0)
+   bindQ(loc);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);release(loc)
+   inTex=outTex;inW=W;inH=H
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.enable(gl.BLEND);gl.useProgram(program)
+ }
+ return {begin,run,configure}
+})()
+let postSig='',postManual=false
+if(embedded)window.setPostConfig=raw=>{postManual=true;post.configure(raw)}
+function refreshPost(){
+ if(postManual)return
+ fetch('/ext-render',{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{
+  if(!t||t===postSig)return
+  postSig=t
+  try{post.configure(JSON.parse(t))}catch{post.configure(null)}
+ }).catch(()=>{})
+}
+refreshPost();setInterval(refreshPost,700)
 let rig=null,requested='',state={mode:'idle',fx:0,zoom:1,q:{},id:builtin},last=0,since=0,update=0
 let pitchPreview=null
 if(embedded)window.runPitch=range=>{pitchPreview=range?{range,start:performance.now()}:null}
@@ -83,15 +208,23 @@ function create(id,data){
  const texel=uni('texel'),strength=uni('strength'),tw=imgs[0].width,th=imgs[0].height
  const follow=createFollow(),body=Object.hasOwn(spec.parameters,'ParamReachX')
  function draw(skipBand=false){
+  const cfg=postCfg,passOn=cfg.passes.length>0
+  const srOn=passOn&&cfg.sr>1.001
+  const ss=passOn?Math.max(cfg.ss||1.5,1.5):1
   const area=Math.max(1,canvas.clientWidth*canvas.clientHeight)
   const budget={eco:921600,qhd:3686400,uhd:8294400}[state.quality]
   const scale=state.quality==='custom'?clamp(state.renderScale||1,.5,4):budget?Math.min(6,Math.sqrt(budget/area)):Math.min(2,Math.max(1,Math.sqrt(1900000/area)))
-  const ratio=Math.min(scale,Math.sqrt(8400000/area),maxDim/Math.max(1,canvas.clientWidth,canvas.clientHeight))
+  const ratio=Math.min(scale*ss,Math.sqrt((passOn?10500000:8400000)/area),maxDim/Math.max(1,canvas.clientWidth,canvas.clientHeight))
   gl.uniform2f(texel,.85/tw,.85/th)
   gl.uniform1f(strength,state.quality==='eco'?0:clamp(state.detail||0,0,.5))
   const W=Math.max(1,Math.round(canvas.clientWidth*ratio)),H=Math.max(1,Math.round(canvas.clientHeight*ratio))
+  // A plugin post chain renders the scene at 1/sr and rebuilds it to W x H with its own shader passes;
+  // without one the canvas keeps full resolution.
+  const sw=passOn&&srOn?Math.max(1,Math.round(W/cfg.sr)):W,sh=passOn&&srOn?Math.max(1,Math.round(H/cfg.sr)):H
   if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
-  gl.viewport(0,0,W,H);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)
+  if(passOn)post.begin(sw,sh);else{gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H)}
+  gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)
+  gl.viewport(0,0,sw,sh)
   const z=state.zoom,wide=pw/ph>.73
   let h=ph*(wide?[.5,.77,1.06][z]:[.3185,.4825,1.195][z]),w=pw*(wide?[.52,.78,1.05][z]:[.524,.662,.91][z])
   const outfit=anchors&&state.id===id?state.wear:null
@@ -102,12 +235,13 @@ function create(id,data){
   const margin=hat?Math.max(0,outfit.hat.size-100)*2.6+Math.abs(outfit.hat.x):0
   if(hat&&z!==2){w=Math.max(w,812+2*margin);h=Math.max(h,760)}
   if(sock&&z!==2){w=Math.max(w,740);h=Math.max(h,740)}
-  const next=Math.max(h,w*H/W)/(state.scale||1)
+  const next=Math.max(h,w*sh/sw)/(state.scale||1)
   depth=depth?depth+(next-depth)*.24:next
   const top=hat?Math.max(0,87+1.65*(outfit.hat.size-100)-outfit.hat.y):sock?66:0
   const cy=z===2?ph*.5:-ph*.022+depth*.5-top
   const cx=pw*.5+(hat&&z!==2?28:0)
-  gl.uniform4f(cam,2/depth*H/W,-2/depth,-2*cx/depth*H/W+(state.dx||0)*.02,2*cy/depth-(state.dy||0)*.02)
+  const c0=2/depth*sh/sw,c1=-2/depth,c2=-2*cx/depth*sh/sw+(state.dx||0)*.02,c3=2*cy/depth-(state.dy||0)*.02
+  gl.uniform4f(cam,c0,c1,c2,c3)
   order.sort((i,j)=>D[i].order-D[j].order)
   let frameBehindHair=outfit?.glasses?.on&&!sock,skinPending=sock
   for(const i of order){
@@ -135,6 +269,7 @@ function create(id,data){
    if(anchors.hasMouth)wear('pop',outfit.pop)
    wear('hat',outfit.hat)
   }
+  if(passOn)post.run(W,H,cfg.passes,performance.now()*.001)
  }
  const idx=Object.fromEntries(P.ids.map((id,i)=>[id,i])),val=Float32Array.from(P.defaultValues),target=Float32Array.from(val)
  const byName=new Map(P.ids.map(n=>[n.replaceAll('_','').toLowerCase(),n]))

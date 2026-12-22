@@ -4,13 +4,15 @@
 
 在 Windows 上制作二维角色，用摄像头和麦克风驱动表情，向 OBS 输出透明画面。两个程序都内置示例角色**小扒菜**，使用独立的 Shiro v1 网格引擎。
 
-**Windows x64 · v0.1.1 · 公开测试版**
+**Windows x64 · v0.13.0 · 公开测试版**
 
-**[下载直播助手 · Windows x64 便携版](https://github.com/hgrh6268-lgtm/ShiroStudio/releases/download/v0.1.1/ShiroStudio-win-x64.zip)**　|　**[下载模型编辑器](https://github.com/hgrh6268-lgtm/ShiroStudio/releases/download/v0.1.1/ShiroEditor-win-x64.zip)**
+**[下载直播助手 · Windows x64 便携版](https://github.com/hgrh6268-lgtm/ShiroStudio/releases/download/v0.13.0/ShiroStudio-win-x64.zip)**　|　**[下载模型编辑器](https://github.com/hgrh6268-lgtm/ShiroStudio/releases/download/v0.13.0/ShiroEditor-win-x64.zip)**
 
 直播、面捕或桌面悬浮只需下载直播助手。完整解压后打开 `ShiroStudio.exe`。自己做角色可下载编辑器，解压后打开 `ShiroEditor.exe`。两个程序都内置小扒菜，首次试用可直接点「演示」或「示例」。
 
-[小扒菜模型包](https://github.com/hgrh6268-lgtm/ShiroStudio/releases/download/v0.1.1/Xiaobacai-model.zip)（含高清版和兼容版）　|　[SHA-256 校验文件](https://github.com/hgrh6268-lgtm/ShiroStudio/releases/download/v0.1.1/SHA256SUMS.txt)　|　[所有版本](https://github.com/hgrh6268-lgtm/ShiroStudio/releases)
+[官方可选插件：画面增强 · 空间引擎 v1.0.0](https://github.com/hgrh6268-lgtm/ShiroStudio/releases/download/v0.13.0/SpatialEnhancement-v1.0.0.shiroext)（需要主程序 v0.13.0；直播助手压缩包内也附在 `extensions` 目录，**不会自动启用**）
+
+[小扒菜模型包](https://github.com/hgrh6268-lgtm/ShiroStudio/releases/download/v0.13.0/Xiaobacai-model.zip)（含高清版和兼容版）　|　[SHA-256 校验文件](https://github.com/hgrh6268-lgtm/ShiroStudio/releases/download/v0.13.0/SHA256SUMS.txt)　|　[所有版本](https://github.com/hgrh6268-lgtm/ShiroStudio/releases)
 
 需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。程序已包含 .NET 运行库。GitHub 自动生成的 Source code 压缩包只用于查看或构建源码。
 
@@ -18,11 +20,13 @@
 
 ## 本次更新
 
-- 在 Studio 的「饰品」页试戴圣诞帽、圆框眼镜、猫咪胡须、彩虹棒棒糖、丝袜头套和三角裤头巾。三种头饰自动互换，其他饰品可叠戴。可以微调位置、大小，设置按角色保存在本机。
-- 小扒菜的肩腰跟随和摆臂灵敏度可以分别调整。棒棒糖的糖球跟随嘴角，三角裤头巾贴合发顶，保留猫耳的大小和摆动。
-- Editor 增加身体联动绑定，支持调整大臂、小臂、手腕、衣摆和前发。内置模型包含 8192 高清贴图和 4096 兼容贴图。
+- **画面增强改成独立扩展。** 主程序不再内置超分、锐化或调色算法；不启用扩展时保持原始渲染。扩展「画面增强 · 空间引擎」提供 AMD FSR 1（EASU + RCAS）、NVIDIA NIS（NVSharpen）、五档画质、锐化强度、可选写实滤镜和一个可定制的顶部快捷开关。
+- **扩展 API 2。** 扩展可以用 `render.post.passes` 提交自己的 GLSL 后处理通道；`onInit` / `onSettings` 返回 `render` 即可实时生效，预览和 OBS 共用 `/ext-render` 的合并配置。`studio.ui` 支持按扩展设置显示、隐藏、改名或移动插件添加的顶部按钮。
+- **保留完整角色体验。** 面捕、麦克风口型、透明直播、饰品试戴、全身联动与模型编辑器继续可用。Editor 新增扩展界面 API，并支持把画面增强相关能力扩展到 Studio。
 
-饰品由 Studio 绘制，依赖小扒菜的定位网格，不随 `.shiro` 角色包导出。更新后请选择「小扒菜 · 内置模型」。以前手动导入的副本不会自动替换。
+扩展可在发布页单独下载，也位于仓库的 `示例扩展/画面增强（空间引擎）.shiroext`。在 Studio 打开「扩展 → 安装本地扩展」选择 `.shiroext`，核对 `studio.render` 与 `studio.ui` 权限后自行启用或禁用。主程序不会在未启用扩展时执行它的脚本。详细说明见 [v0.13.0 更新说明](https://github.com/hgrh6268-lgtm/ShiroStudio/releases/tag/v0.13.0)。
+
+饰品仍由 Studio 绘制，依赖小扒菜的定位网格，不随 `.shiro` 角色包导出。若此前手动导入过旧的小扒菜副本，请在模型列表中改选内置模型。
 
 ![小扒菜佩戴饰品前后对比](docs/Accessories.png)
 

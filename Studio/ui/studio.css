@@ -5,7 +5,11 @@
 iframe{position:absolute;border:0;inset:0;width:100%;height:100%;pointer-events:none;background:transparent}
 #decor{position:absolute;inset:13% 11% auto;aspect-ratio:1;border-radius:50%;border:1px solid #e4ebff27}#decor i{position:absolute;font-style:normal;font-size:23px;right:1%;top:19%;color:#eda19e}#decor i+i{left:0;top:65%;color:#95c1de}
 .brand{position:absolute;top:23px;left:26px;font:italic 38px Georgia;letter-spacing:-2px}.brand span{display:block;font:600 10px "Segoe UI";letter-spacing:2.5px;margin-top:4px;opacity:.75}
-#goBg{position:absolute;top:23px;right:22px;color:white;background:#1724386b;border:1px solid #ffffff45;font-size:13px;border-radius:18px;backdrop-filter:blur(9px)}#goBg:hover{background:#122442ad}
+.top-tools{position:absolute;top:23px;right:22px;display:flex;align-items:center;gap:10px;z-index:2}
+.top-tools>button{position:static;color:white;background:#1724386b;border:1px solid #ffffff45;font-size:13px;border-radius:18px;backdrop-filter:blur(9px)}
+.top-tools>button:hover{background:#122442ad}
+#openDlss5{background:linear-gradient(135deg,#3d6df0,#6a4df0);border-color:#ffffff5e;font-weight:700;box-shadow:0 4px 18px #1a2c6b66;letter-spacing:.3px}
+#openDlss5:hover{filter:brightness(1.12);background:linear-gradient(135deg,#3d6df0,#6a4df0)}
 #loading,#toast{position:absolute;left:50%;transform:translateX(-50%);padding:12px 18px;border-radius:12px;color:white;background:#162238ee;text-align:center;z-index:5;box-shadow:0 4px 18px #12203629}#loading{top:43%}#toast{bottom:28px;max-width:65%}
 #zoom{position:absolute;bottom:23px;left:50%;transform:translateX(-50%);display:flex;background:#faf9f7ed;color:#313e57;padding:5px;border-radius:14px;box-shadow:0 5px 32px #10152321}
 #zoom button{width:78px;height:35px}
@@ -89,8 +93,6 @@ body.model-drop::after{content:'松开以导入 .shiro 角色包';position:fixed
 #inputDetail{color:#915342;user-select:text;overflow-wrap:anywhere}
 #inputGuide .row{margin-top:10px}
 @media(max-height:750px){.inputRow{margin-bottom:7px}.chooser{margin-bottom:6px}}
-#openExtensions{position:absolute;top:23px;right:144px;color:white;background:#1724386b;border:1px solid #ffffff45;font-size:13px;border-radius:18px;backdrop-filter:blur(9px)}
-#openExtensions:hover{background:#122442ad}
 
 .brand{padding-left:51px;line-height:1.05}.brand svg{width:43px;height:43px;position:absolute;left:0;top:2px;filter:drop-shadow(0 1px 4px #0b132340)}
 @media(max-width:1030px){.brand{padding-left:40px}.brand svg{width:34px;height:34px}}
@@ -105,3 +107,37 @@ body.model-drop::after{content:'松开以导入 .shiro 角色包';position:fixed
 #wearItems button:hover{border-color:#6982a9}
 #wearSelect{height:30px;min-width:110px}
 #wearInfo:empty{display:none}
+
+/* v1.2.0: 画面增强 page — spatial engines only (AMD FSR 1 / NVIDIA NIS) */
+.aiu-hero{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:18px 20px;border-radius:16px;background:linear-gradient(125deg,#1b2a4a,#2d3f7a 55%,#4b3f9e);color:#fff;box-shadow:0 8px 24px #1b2a4a2b;margin-bottom:14px}
+.aiu-kicker{font:600 10px "Segoe UI";letter-spacing:2.4px;opacity:.72;margin-bottom:5px}
+.aiu-hero h2{font-size:19px;margin:0;letter-spacing:-.2px}
+.aiu-hero p{margin:5px 0 0;font-size:12px;color:#cfd9f5;line-height:1.5}
+.aiu-status{font-size:12px;font-weight:600;padding:6px 12px;border-radius:16px;background:#ffffff26;border:1px solid #ffffff3d;white-space:nowrap;flex:none}
+.aiu-status.ok{background:#35d6a1;color:#083a2b;border-color:#35d6a1}
+.aiu-panel{display:flex;flex-direction:column;gap:10px}
+.aiu-card{padding:16px 18px;border:1px solid #e3e8f2;border-radius:15px;background:#fff}
+.aiu-label{font-size:13px;font-weight:700;color:#2c3d5c;margin-bottom:9px;display:flex;align-items:baseline;gap:8px}
+.aiu-label span{font-size:11px;font-weight:400;color:#8d9bb2}
+.aiu-fields{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin:12px 0}
+.aiu-fields label{display:flex;flex-direction:column;gap:5px;align-items:stretch}
+.aiu-fields label span{font-size:12px;font-weight:600;color:#5b6c88}
+.aiu-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.aiu-primary{background:#4f5fd0;color:#fff;border-color:#4f5fd0;font-weight:600;border-radius:10px}
+.aiu-primary:hover{background:#3f4fbe;color:#fff;border-color:#3f4fbe}
+.aiu-ghost{background:#fff;color:#4f5fd0;border:1px solid #d8def0;border-radius:10px}
+.aiu-ghost:hover{background:#eef2ff;border-color:#4f5fd0;color:#4f5fd0}
+.aiu-meter{font-size:12px;color:#7a89a4;margin-left:auto}
+.aiu-note{font-size:12px;color:#667692;line-height:1.7;background:#f4f6fc;border:1px solid #e6eaf5;border-radius:12px;padding:11px 14px}
+.aiu-note b{color:#2c3d5c}
+.aiu-note .up-tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+.aiu-note .up-tags span{font-size:10.5px;color:#3c5c9c;background:#e4edff;border-radius:10px;padding:3px 9px}
+.up-engine-pick{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-bottom:12px}
+.up-engine{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:11px 12px;border:1.5px solid #e2e7f1;border-radius:13px;background:#fbfcff;height:auto;text-align:left;position:relative;transition:border-color .15s,background .15s,box-shadow .15s}
+.up-engine:hover{border-color:#8fa3e8;background:#f8faff}
+.up-engine.on{border-color:#4f5fd0;background:#eef2ff;box-shadow:0 3px 14px #3d6df026}
+.up-engine.on:after{content:'✓';position:absolute;top:8px;right:9px;background:#4164e8;color:#fff;border-radius:50%;width:17px;height:17px;font-size:11px;line-height:17px;text-align:center}
+.up-engine b{font-size:13px;color:#243450}
+.up-engine small{font-size:10.5px;color:#7f8ea8;line-height:1.35}
+.up-engine.on b{color:#2a49b8}
+@media(max-width:940px){.up-engine-pick,.aiu-fields{grid-template-columns:1fr}}

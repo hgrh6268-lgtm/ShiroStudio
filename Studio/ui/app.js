@@ -12,6 +12,7 @@ const ext=window.ShiroExtensions
 const send=()=>{
  const values=ext?.frame(state.mode==='live'?state.q:null)
  host.postMessage(JSON.stringify(values&&values!==state.q?{...state,q:values}:state))
+ ext?.state?.(state)
 }
 function status(t){$('status').classList.toggle("warn",/失败|未获|不可用|断开|无法读取/.test(t));if($('status').textContent!==t)$('status').textContent=t}
 let timer
@@ -206,7 +207,10 @@ $('takeOff').onclick=()=>{for(const k of wearKeys)settings.wear[k].on=false;chan
 function selectModel(id){
  if(meta?.id===id&&state.id===id)return
  ext?.reset();state.revision=(state.revision||0)+1;state.id=id;state.fx=0;test(false);pitchTest(false);meta=null;$('toast').hidden=true
- settings={...defaults,map:{},zoom:id==='shiro'?1:2,...read(id)}
+ const saved=read(id),fresh=!Object.keys(saved).length
+ settings={...defaults,map:{},zoom:id==='shiro'?1:2,...saved}
+ // v0.13.0: enhancement moved out of the core into an extension; drop leftover built-in keys from saves.
+ for(const k of ['enhanceMode','enhanceSS','enhanceSR','enhanceSharpen','enhanceContrast','enhanceSaturation','enhanceFXAA','upscaleEngine','upQuality','upSharp','v120Migrated'])delete settings[k]
  settings.wear=Object.fromEntries(wearKeys.map(k=>[k,wearDefaults(k,settings.wear?.[k])]))
  showWear()
  $('models').value=id;$('express').replaceChildren();$('mapping').replaceChildren();$('modelInfo').textContent=''
@@ -252,6 +256,7 @@ function background(b){
  if(!b)$('sync').checked=false
  $('sync').disabled=!b
  state.bg=$('sync').checked?b:''
+ state.bgColor=rgb?b:'#303b53'
  $('output').textContent=state.bg?'OBS 带背景输出':'OBS 透明输出'
  $('bgNote').textContent=state.bg?'当前背景将出现在直播画面。取消勾选即可恢复透明。':'OBS 只显示角色。棋盘格代表透明区域，背景同步每次启动默认关闭。'
  send()
@@ -290,6 +295,7 @@ addEventListener('message',e=>{
   else $('loading').textContent=d.error
  }
  if(d.meter)meter(d)
+ if(d.restyleSaved){const p=d.restyleSaved;toast(/^(导出|还没有)/.test(p)?p:'对比图已保存：'+p+'（已打开所在文件夹）')}
 })
 setTimeout(()=>{if(!$('loading').hidden)$('loading').textContent='请重启助手并检查图形加速'},18000)
 function demo(enabled){
@@ -757,15 +763,72 @@ window.runDiagnostics=async()=>{
   log('controls '+JSON.stringify(state))
  }catch(e){log('error '+e.message)}
 }
+// ---- v1.0.0: extension UI customization (studio.ui) ----
+// Rebuild the top tool strip from the original 3 buttons plus patches from running extensions.
+// "openExtensions" is always kept visible so an extension can never lock the user out.
+let uiBase=null
+function setLabel(el,text){
+ const svg=el.querySelector('svg');el.textContent=text;if(svg)el.prepend(svg)
+}
+function applyUi(patches){
+ const bar=$('topTools');if(!bar)return
+ if(!uiBase)uiBase=['openExtensions','goBg'].map(id=>{
+  const el=$(id);return el&&{id,el,label:el.textContent.trim(),title:el.title||''}
+ }).filter(Boolean)
+ for(const b of uiBase){setLabel(b.el,b.label);b.el.title=b.title;b.el.hidden=false}
+ bar.querySelectorAll('button.ext-ui-btn').forEach(el=>el.remove())
+ const hidden=new Set(),rename={},order=[],adds=[]
+ const topIds=uiBase.map(b=>b.id)
+ for(const {id,name,ui,settings} of patches||[]){
+  const sv=settings||{}
+  for(const h of ui.hide||[])hidden.add(h)
+  for(const [k,v] of Object.entries(ui.rename||{}))rename[k]=v
+  for(const o of ui.order||[])if(!order.includes(o))order.push(o)
+  for(const b of ui.buttons||[]){
+   // v0.13.0: plugin settings may drive its own top-bar buttons (hide/rename/move) — generic for every studio.ui extension.
+   const raw=sv[b.showSetting]
+   if(b.showSetting&&(raw===false||raw==='false'))continue
+   let label=b.label
+   if(b.labelSetting&&typeof sv[b.labelSetting]==='string'&&sv[b.labelSetting].trim())label=Array.from(sv[b.labelSetting].trim()).slice(0,14).join('')
+   let after=b.after||null
+   if(b.afterSetting&&topIds.includes(sv[b.afterSetting]))after=sv[b.afterSetting]
+   adds.push({...b,label,after,extId:id})
+  }
+ }
+ const seq=[...order,...uiBase.map(b=>b.id)].filter((x,i,a)=>a.indexOf(x)===i)
+ const final=[...seq.filter(x=>x!=='openExtensions'),'openExtensions']
+ const mkAdd=b=>{
+  const el=document.createElement('button');el.className='ext-ui-btn'
+  el.textContent=b.label;el.title=b.title||b.label
+  el.dataset.extId=b.extId;el.dataset.extCmd=b.command
+  el.onclick=()=>window.ShiroExtensions?.runCommand?.(b.extId,b.command)
+  return el
+ }
+ let anchor=null
+ for(const id of final){
+  const base=uiBase.find(b=>b.id===id);if(!base)continue
+  base.el.hidden=hidden.has(id)
+  if(rename[id])setLabel(base.el,rename[id])
+  anchor?.after(base.el)
+  anchor=base.el
+  for(const b of adds.filter(x=>x.after===id)){const el=mkAdd(b);anchor.after(el);anchor=el}
+ }
+ for(const b of adds.filter(x=>!x.after)){const el=mkAdd(b);anchor?.after(el);anchor=el}
+}
+
 ext?.connect({
- host:'studio',toast,revision:()=>state.revision,
+ host:'studio',toast,revision:()=>state.revision,applyUi,
  context:()=>({mode:state.mode,pose:state.mode==='live'?state.q:{},expressions:['自然',...(meta?.names||[])],expression:state.fx}),
  apply(m){
-  if(m.expression==null)return
-  const n=m.expression
-  if(!Number.isInteger(n)||n<0||!$('express').children[n])throw Error('当前模型没有该表情。')
-  $('express').children[n].click()
-  return '已切换表情。'
+  let note=''
+  if(m.expression!=null){
+   const n=m.expression
+   if(!Number.isInteger(n)||n<0||!$('express').children[n])throw Error('当前模型没有该表情。')
+   $('express').children[n].click()
+   note+='已切换表情。'
+  }
+  if(m.render!==undefined)note+='已更新画面增强参数。'
+  return note||undefined
  }
 })
 

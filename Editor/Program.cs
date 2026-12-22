@@ -1,4 +1,4 @@
-using System.IO.Compression;
+﻿using System.IO.Compression;
 using System.Text.Json;
 using System.Reflection;
 using System.Drawing.Imaging;
@@ -43,7 +43,7 @@ static partial class Editor {
                 if(!File.Exists(file)||!File.ReadAllBytes(file).AsSpan().SequenceEqual(buf.ToArray())) File.WriteAllBytes(file,buf.ToArray());
             }
             CoreWebView2Environment.SetLoaderDllFolderPath(Root);
-            win=new Form{Text="Shiro Editor  ·  v0.1.1",StartPosition=FormStartPosition.CenterScreen,
+            win=new Form{Text="Shiro Editor  ·  v0.13.0",StartPosition=FormStartPosition.CenterScreen,
                 MinimumSize=new Size(880,570),Icon=Icon.ExtractAssociatedIcon(Environment.ProcessPath!),BackColor=Color.FromArgb(246,248,252)};
             var area=Screen.PrimaryScreen!.WorkingArea;
             double factor=Math.Min(win.DeviceDpi/96d,Math.Min(area.Width*.95/1340,(area.Height-58d)/850));

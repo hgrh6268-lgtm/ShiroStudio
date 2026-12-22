@@ -1,3 +1,5 @@
+﻿using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
@@ -27,12 +29,27 @@ static partial class Program {
  static WebApplication? srv;
  static Form window=null!;
  static WebView2 browser=null!;
- static bool verify,safeExtensions,motionDone;
+ static Shiro.Extensions.ExtensionHost? extHost;
+ static bool verify,safeExtensions,motionDone,headless;
  static string report="";
  static void Note(string text){if(verify)File.AppendAllText(report,text+Environment.NewLine);}
  [STAThread]
  static void Main(string[] args){
   if(args.Contains("--extension-worker")){Shiro.Extensions.ScriptWorker.Run();return;}
+  if(args.Contains("--serve-headless")){
+   headless=true;
+   home=Environment.GetEnvironmentVariable("SHIRO_TEST_HOME")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Shiro","Data");
+   Directory.CreateDirectory(home);
+   var hlib=Path.Combine(home,"runtime");Directory.CreateDirectory(hlib);
+   try{
+    var hb=WebApplication.CreateSlimBuilder(new WebApplicationOptions{Args=Array.Empty<string>(),ContentRootPath=home});
+    hb.Logging.ClearProviders();hb.WebHost.UseUrls(Origin);
+    srv=hb.Build();srv.Run(Handle);srv.StartAsync().GetAwaiter().GetResult();
+    try{Console.WriteLine("ready "+Origin);}catch{}
+    new ManualResetEventSlim(false).Wait();
+   }catch(Exception ex){try{File.WriteAllText(Path.Combine(home,"serve-error.txt"),ex.ToString());}catch{}}
+   return;
+  }
   safeExtensions=args.Contains("--safe-mode")||(Control.ModifierKeys&Keys.Control)!=0;
   verify=args.Length>0&&args[0] is "--verify" or "--verify-extensions";
   var normalHome=home;
@@ -67,7 +84,7 @@ static partial class Program {
    srv=builder.Build();srv.Run(Handle);
    srv.StartAsync().GetAwaiter().GetResult();
    Note("Listening "+resources.Count);
-   window=new Form{Text="Shiro Studio  ·  v0.1.1",StartPosition=FormStartPosition.CenterScreen,ClientSize=new Size(1152,774),MinimumSize=new Size(800,600),BackColor=Color.FromArgb(243,245,249),Icon=Icon.ExtractAssociatedIcon(Environment.ProcessPath!)};
+   window=new Form{Text="Shiro Studio  ·  v0.13.0",StartPosition=FormStartPosition.CenterScreen,ClientSize=new Size(1152,774),MinimumSize=new Size(800,600),BackColor=Color.FromArgb(243,245,249),Icon=Icon.ExtractAssociatedIcon(Environment.ProcessPath!)};
    var area=Screen.PrimaryScreen!.WorkingArea;
    var factor=Math.Min(window.DeviceDpi/96.0,Math.Min(area.Width*.90/1152,(area.Height-72)/774.0));
    window.ClientSize=new Size((int)(1152*factor),(int)(774*factor));
@@ -78,15 +95,33 @@ static partial class Program {
   }catch(Exception ex){Note(ex.ToString());if(!verify)MessageBox.Show("启动失败。请确认本机端口 17846 未被占用，数据目录可写。\n"+ex.Message,"Shiro");}
   finally{if(srv!=null){using var timeout=new CancellationTokenSource(800);try{srv.StopAsync(timeout.Token).GetAwaiter().GetResult();}catch{}}}
  }
+ static async Task TestPose(HttpContext ctx){
+  var req=ctx.Request;var res=ctx.Response;
+  if("http://"+req.Host.Value!=Origin||req.Method!="POST"||(req.Headers.Origin.Count>0&&req.Headers.Origin!=Origin)){res.StatusCode=403;return;}
+  using var reader=new StreamReader(req.Body,Encoding.UTF8);var body=await reader.ReadToEndAsync();
+  if(body.Length>9000||!body.StartsWith("{")||body.Contains('\n')||body.Contains('\r')){res.StatusCode=400;return;}
+  try{
+   using var doc=JsonDocument.Parse(body);var root=doc.RootElement;
+   if(root.GetProperty("mode").GetString() is not ("idle" or "live" or "demo")){res.StatusCode=400;return;}
+   Volatile.Write(ref pose,body);res.StatusCode=204;
+  }catch{res.StatusCode=400;}
+ }
+ static async Task Fail(HttpContext ctx,int code,string text){
+  ctx.Response.StatusCode=code;ctx.Response.ContentType="text/plain; charset=utf-8";ctx.Response.Headers.CacheControl="no-store";await ctx.Response.WriteAsync(text);
+ }
  static async Task Handle(HttpContext ctx){
   var req=ctx.Request;var res=ctx.Response;
   var url=req.Path.Value??"/";
+  if(headless&&url=="/test-pose"){await TestPose(ctx);return;}
   if("http://"+req.Host.Value!=Origin||req.Method!="GET"||(req.Headers.Origin.Count>0 && req.Headers.Origin!=Origin)||req.Headers["Sec-Fetch-Site"]=="cross-site"){res.StatusCode=403;return;}
   res.Headers.CacheControl="no-store";
   res.Headers["X-Content-Type-Options"]="nosniff";
   res.Headers["Cross-Origin-Resource-Policy"]="same-origin";
   res.Headers["Permissions-Policy"]=url=="/"?"microphone=(self), camera=(self)":"microphone=(), camera=()";
-  res.Headers["Content-Security-Policy"]=(verify?"media-src blob:; ":"")+"default-src 'self'; img-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' blob:; worker-src 'self' blob:; style-src 'unsafe-inline' 'self'; frame-ancestors 'self'; base-uri 'none'";
+  res.Headers["Content-Security-Policy"]=(verify?"media-src blob:; ":"")+"default-src 'self'; connect-src 'self' http://127.0.0.1:*; img-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' blob:; worker-src 'self' blob:; style-src 'unsafe-inline' 'self'; frame-ancestors 'self'; base-uri 'none'";
+  // v0.13.0: merged studio.render payload of the running extensions; the renderer polls this and
+  // builds the post chain (shaders + uniforms) from it. Empty object when no extension submits one.
+  if(url=="/ext-render"){res.ContentType="application/json; charset=utf-8";await res.WriteAsync(extHost?.MergedRender()??"{}");return;}
   if(url.StartsWith("/asset/")){await Asset(ctx,url);return;}
   if(url=="/motion"){
    bool preview=req.Query.ContainsKey("preview");
@@ -105,6 +140,7 @@ static partial class Program {
    return;
   }
   if(url=="/")url="/index.html";if(url=="/obs")url="/obs.html";
+  if(url=="/favicon.ico"){res.StatusCode=204;return;}
   if(url.EndsWith(".shiro")||!resources.TryGetValue(url,out var asset)){res.StatusCode=404;return;}
   res.ContentType=Path.GetExtension(url) switch {".css"=>"text/css",".html"=>"text/html; charset=utf-8",".js" or ".mjs"=>"application/javascript",".wasm"=>"application/wasm",_=>"application/octet-stream"};
   using var stream=Asm.GetManifestResourceStream(asset)!;
@@ -114,7 +150,7 @@ static partial class Program {
  static async void Start(object? sender,EventArgs e){
   try{
    Note("Runtime " + WebPath);
-   var env=await CoreWebView2Environment.CreateAsync(WebPath,Path.Combine(home,verify?"Verify":"Profile"),new CoreWebView2EnvironmentOptions("--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows"));
+   var env=await CoreWebView2Environment.CreateAsync(WebPath,Path.Combine(home,verify?"Verify":"Profile"),new CoreWebView2EnvironmentOptions("--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --force_high_performance_gpu"));
    await browser.EnsureCoreWebView2Async(env);
    var core=browser.CoreWebView2;
    Note("WebView "+env.BrowserVersionString);
@@ -135,6 +171,7 @@ static partial class Program {
     if(verify||(a.PermissionKind!=CoreWebView2PermissionKind.Camera&&a.PermissionKind!=CoreWebView2PermissionKind.Microphone)||!a.Uri.StartsWith(Origin+"/"))a.State=CoreWebView2PermissionState.Deny;
    };
    var extensions=new Shiro.Extensions.ExtensionHost(window,core,"studio",safeExtensions,verify);
+   extHost=extensions;
    core.WebMessageReceived+=(_,a)=>{
     if(a.Source!=Origin+"/")return;
     var msg=a.TryGetWebMessageAsString();

@@ -20,7 +20,7 @@ internal sealed class ScriptWorker:IDisposable {
         })??throw new InvalidOperationException("无法启动扩展进程。");
     }
     public bool Alive=>!closed&&!proc.HasExited;
-    public Task<JsonElement> Start(string host)=>Call(new{host,source=Package.source,frame=host=="studio"&&Package.manifest.frame,commands=Package.manifest.commands.Any(x=>x.host==host)},8000);
+    public Task<JsonElement> Start(string host,object settings,JsonElement storage)=>Call(new{host,source=Package.source,frame=host=="studio"&&Package.manifest.frame,commands=Package.manifest.commands.Any(x=>x.host==host),settings,storage},8000);
     public async Task<JsonElement> Call(object value,int timeout=1600){
         await serial.WaitAsync();
         try{
@@ -42,6 +42,15 @@ internal sealed class ScriptWorker:IDisposable {
     }
     public void Dispose(){
         if(closed)return;closed=true;
+        try{
+            if(!proc.HasExited){
+                try{
+                    proc.StandardInput.WriteLine("{\"kind\":\"dispose\",\"context\":{}}");
+                    proc.StandardInput.Flush();
+                    proc.WaitForExit(120);
+                }catch{}
+            }
+        }catch{}
         try{if(!proc.HasExited)proc.Kill();}catch{}
         proc.Dispose();
     }
@@ -59,18 +68,31 @@ internal sealed class ScriptWorker:IDisposable {
             if(init.GetProperty("commands").GetBoolean()&&!js.Evaluate("typeof onCommand==='function'").AsBoolean())throw new InvalidDataException("缺少 onCommand 函数。");
             if(init.GetProperty("frame").GetBoolean()&&!js.Evaluate("typeof onFrame==='function'").AsBoolean())throw new InvalidDataException("缺少 onFrame 函数。");
             var invoke=js.Evaluate(@"(line)=>{
-                const m=JSON.parse(line);
-                const value=m.kind==='frame'?onFrame(m.pose):onCommand(m.id,m.context);
+                const m=JSON.parse(line),c=m.context||{};
+                let f=null,args;
+                if(m.kind==='command'){f=typeof onCommand==='function'?onCommand:null;args=[m.id,c];}
+                else if(m.kind==='frame'){f=typeof onFrame==='function'?onFrame:null;args=[m.pose,c];}
+                else if(m.kind==='settings'){f=typeof onSettings==='function'?onSettings:null;args=[m.values,c];}
+                else if(m.kind==='state'){f=typeof onState==='function'?onState:null;args=[m.state,c];}
+                else if(m.kind==='init'){f=typeof onInit==='function'?onInit:null;args=[m.info,c];}
+                else if(m.kind==='dispose'){f=typeof onDispose==='function'?onDispose:null;args=[c];}
+                const value=f?f(...args):{};
                 if(value!=null&&(typeof value!=='object'||typeof value.then==='function'||Array.isArray(value)))throw Error('请同步返回对象');
                 return JSON.stringify(value??{});
             }");
-            writer.WriteLine("{\"result\":{}}");
+            var settings=init.TryGetProperty("settings",out var st)&&st.ValueKind==JsonValueKind.Object?st.Clone():Package.Empty();
+            var storage=init.TryGetProperty("storage",out var sg)&&sg.ValueKind==JsonValueKind.Object?sg.Clone():Package.Empty();
+            string first="{}";
+            if(js.Evaluate("typeof onInit==='function'").AsBoolean()){
+                first=js.Invoke(invoke,JsonSerializer.Serialize(new{kind="init",info=new{host,settings},context=new{settings,storage}})).AsString();
+            }
+            writer.WriteLine(JsonSerializer.Serialize(new{result=JsonSerializer.Deserialize<JsonElement>(first)}));
             using var current=Process.GetCurrentProcess();
             int calls=0;
             while(reader.ReadLine() is string request){
                 var result=js.Invoke(invoke,request).AsString();
                 if((++calls&31)==0)current.Refresh();
-                if(result.Length>131072||current.PrivateMemorySize64>320L*1024*1024)throw new InvalidDataException("扩展资源占用过大。");
+                if(result.Length>163840||current.PrivateMemorySize64>320L*1024*1024)throw new InvalidDataException("扩展资源占用过大。");
                 var response=JsonSerializer.Deserialize<JsonElement>(result);
                 if(response.ValueKind!=JsonValueKind.Object)throw new InvalidDataException("扩展应返回对象。");
                 writer.WriteLine(JsonSerializer.Serialize(new{result=response}));
